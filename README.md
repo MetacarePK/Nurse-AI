@@ -80,6 +80,22 @@ AI_CHECKS=                         # "off" disables the check even with a key
 
 Run a single server process (no `--workers`), because visits are also held in memory.
 
+## Two ways to answer
+
+After confirming their details, patients choose **Tap answers** or **Voice interview**. For the interview the
+page asks for the microphone once, then runs hands-free: an animated Mia reads each question, listens until the
+patient pauses, and moves on. Patients can still tap an answer, and the button in the header turns voice on or off.
+Spoken replies are matched to options by fixed rules in `app/voice.py`; if a reply isn't clear, Mia asks again.
+
+Both speech models run on this server, so no audio goes to another company and recordings are not saved:
+
+- **Kokoro** speaks (voice `af_heart`; change with `KOKORO_VOICE`).
+- **Whisper** (`base.en`, through faster-whisper) understands the patient.
+
+The Docker build downloads both (about 500 MB). The app needs up to 2 GB of memory and works best with at least
+2 CPU cores. After the first start it spends several minutes preparing the script's speech in the
+background; until then some questions take a few seconds to play. The interview needs HTTPS.
+
 ## AI answer check
 
 When a typed answer misses part of the question (a caregiver's name without the relationship), the bot asks

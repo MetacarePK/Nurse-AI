@@ -84,7 +84,7 @@ def test_healthy_path_skips_branches_and_builds_pdf():
     assert not state["crisis"] and state["progress"] == 100
     text = pdf_text(state)
     assert saved(state).name.startswith("Ali-Hassan_DOB-2004-06-12_AWV-")
-    assert "Ali Hassan" in text and "12 June 2004" in text and "URGENT" not in text
+    assert "Ali Hassan" in text and "June 12, 2004" in text and "URGENT" not in text
 
 
 def test_high_risk_path_raises_every_branch_and_flags():

@@ -3,6 +3,8 @@ services:
     build: .
     image: ai-nurse:latest
     restart: unless-stopped
+    # Speech runs on the CPU. These limits keep it from crowding out the server's other apps.
+    mem_limit: 2g
     env_file: .env
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in the .env file}

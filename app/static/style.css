@@ -294,6 +294,34 @@ form { display: flex; gap: 10px; align-items: center; }
 .error { color: var(--red); font-size: .85em; font-weight: 600; }
 .error:not(:empty) { margin-bottom: 10px; }
 
+/* ---------- voice interview ---------- */
+.tool .icon { width: 19px; height: 19px; vertical-align: middle; }
+.avatar .eye, .avatar .mouth-open { transform-box: fill-box; transform-origin: center; }
+.avatar .mouth-open { opacity: 0; }
+.stage { --level: 0; align-self: center; max-width: 640px; text-align: center; }
+.stage .face { position: relative; width: 132px; height: 132px; margin: 0 auto 14px; }
+.stage .face::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #9fd3bd; opacity: 0; transition: transform .08s linear, opacity .2s; }
+.stage .avatar { position: relative; width: 100%; height: 100%; }
+.stage .eye { animation: wink 4s infinite; }
+/* the mouth follows Mia's voice, and the halo follows the patient's */
+.stage.speaking .avatar { animation: nod 2.4s ease-in-out infinite; }
+.stage.speaking .mouth { opacity: 0; }
+.stage.speaking .mouth-open { opacity: 1; transform: scaleY(calc(.2 + var(--level) * 1.1)); }
+.stage.listening .face::before { opacity: .7; transform: scale(calc(1.07 + var(--level) * .4)); }
+.stage.thinking .face::before { opacity: .5; animation: breathe .9s ease-in-out infinite alternate; }
+.stage-status { min-height: 1.5em; font-size: .82em; font-weight: 700; color: var(--accent); }
+.stage-heard { font-size: .9em; font-style: italic; color: var(--muted); overflow-wrap: anywhere; }
+@keyframes wink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+@keyframes nod { 50% { transform: translateY(-3px); } }
+@keyframes breathe { to { transform: scale(1.16); } }
+.interview .chat { justify-content: safe center; }
+.interview .chat .msg:not(.current):not(.typing) { display: none; }
+.interview .chat .typing { align-self: center; }
+.interview .msg.bot.current { align-self: center; width: 100%; max-width: 640px; text-align: center; }
+.hero .fine { margin-top: 14px; font-size: .76em; }
+.actions.modes { flex-wrap: wrap; }
+.actions .chip.quiet { flex: 0 0 100%; min-height: 36px; border: 0; background: transparent; color: var(--muted); font-size: .85em; }
+
 /* ---------- smaller screens ---------- */
 @media (max-height: 760px) {
   .rail { gap: 13px; padding-block: 16px; }
@@ -310,6 +338,7 @@ form { display: flex; gap: 10px; align-items: center; }
   .record { margin-top: 12px; }
   .record div { padding: 10px 0; }
   .tiles .chip { min-height: 46px; }
+  .stage .face { width: 92px; height: 92px; margin-bottom: 4px; }
   .field input, .field select, .round { height: 48px; }
 }
 @media (max-width: 900px) {
@@ -357,9 +386,7 @@ form { display: flex; gap: 10px; align-items: center; }
   .chat { justify-content: safe center; gap: 12px; padding: 16px; overscroll-behavior: contain; }
   .chat > :first-child { margin-top: 0; }
   .chat .msg:not(.current):not(.typing) { display: none; }
-  .chat .msg.me:has(+ .msg.current),
-  .chat .msg.me:has(+ .msg.intro + .msg.current),
-  .chat .msg.me:has(+ .typing) {
+  .chat .msg.me:has(+ .typing) {  /* the reply just given, while it is being sent */
     display: block;
     align-self: center;
     max-width: 100%;
@@ -370,8 +397,6 @@ form { display: flex; gap: 10px; align-items: center; }
     color: var(--pine);
     font-size: .8em;
   }
-  .chat .msg.me:has(+ .msg.current)::before,
-  .chat .msg.me:has(+ .msg.intro + .msg.current)::before { content: "Previous answer: "; color: var(--muted); font-weight: 500; }
   .chat .typing { align-self: center; }
   .msg.bot.current {
     max-width: 100%;
@@ -415,7 +440,7 @@ form { display: flex; gap: 10px; align-items: center; }
   .field select { padding: 0 26px 0 11px; background-position: right 8px center; background-size: 15px; }
   /* Date of birth: three wide lists with a full-width button underneath. */
   form.stacked { flex-wrap: wrap; }
-  form.stacked .field { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1.45fr 1.15fr; }
+  form.stacked .field { flex: 1 0 100%; display: grid; grid-template-columns: 1.45fr 1fr 1.15fr; }
   form.stacked .round { width: 100%; }
 
   .hero { max-width: 100%; margin-bottom: 0; }
@@ -431,6 +456,9 @@ form { display: flex; gap: 10px; align-items: center; }
   .record div { padding: 13px 0; }
   .tick { width: 84px; height: 84px; padding: 20px; }
   .actions .chip { flex: 1; min-width: 0; min-height: 50px; }
+  .actions .chip.quiet { flex: 0 0 100%; min-height: 34px; }
+  .stage .face { width: 88px; height: 88px; margin-bottom: 4px; }
+  .interview .chips { max-height: calc(var(--app-height, 100dvh) * .32); }
 }
 /* A finger has no hover: don't leave the last-touched option looking selected. */
 @media (hover: none) {

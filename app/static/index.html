@@ -26,7 +26,10 @@
             <path d="M14 22c-.5-8 3.5-12 10-12s10.500 4 10 12c-3-1-6-3-7.500-6-2.500 3.800-7 6-12.500 6z" fill="#3d2821"/>
             <path d="M16 11.500h16l-2.200-6H18.200z" fill="#fff"/>
             <path d="M23 6.500h2v1.800h1.800v2H25v1.800h-2v-1.800h-1.800v-2H23z" fill="#e5604d"/>
-            <path d="M20.500 25.500c2 1.800 5 1.800 7 0" stroke="#8a4b38" stroke-width="1.400" fill="none" stroke-linecap="round"/>
+            <circle class="eye" cx="20.500" cy="22.300" r="1.100" fill="#3d2821"/>
+            <circle class="eye" cx="27.500" cy="22.300" r="1.100" fill="#3d2821"/>
+            <path class="mouth" d="M20.500 25.500c2 1.800 5 1.800 7 0" stroke="#8a4b38" stroke-width="1.400" fill="none" stroke-linecap="round"/>
+            <ellipse class="mouth-open" cx="24" cy="26.400" rx="2.600" ry="2" fill="#8a4b38"/>
           </svg>
           <div>
             <h1>Nurse Mia</h1>
@@ -54,6 +57,7 @@
             <p id="subtitle"></p>
           </div>
           <span id="progressLabel" class="percent" hidden></span>
+          <button id="voiceToggle" class="tool" type="button" aria-pressed="false" aria-label="Voice interview" title="Voice interview" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
           <button id="textSize" class="tool" type="button" aria-pressed="false" title="Larger text">A<b>A</b></button>
         </header>
         <div id="progress" class="progress" hidden><i id="bar"></i></div>
@@ -77,6 +81,7 @@
       </div>
     </div>
   </main>
+  <script src="/static/voice.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

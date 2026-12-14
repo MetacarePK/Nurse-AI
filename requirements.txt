@@ -3,3 +3,5 @@ uvicorn[standard]
 python-dotenv
 reportlab
 httpx
+kokoro-onnx==0.6.1; python_version < "3.14"
+faster-whisper==1.2.1

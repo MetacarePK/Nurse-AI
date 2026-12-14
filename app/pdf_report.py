@@ -45,7 +45,7 @@ def report_filename(patient):
 
 
 def pretty_date(value):
-    return f"{value.day} {value.strftime('%B %Y')}"
+    return f"{value.strftime('%B')} {value.day}, {value.year}"
 
 
 def p(text, style=BODY):
@@ -188,7 +188,7 @@ def build_pdf(patient, answers, clinic_name):
         p("Based on the patient's self-reported answers. Screening results are not a diagnosis and must be reviewed by a clinician.", SMALL),
     ]))
 
-    footer = f"{patient['name']}  |  DOB {patient['dob']}"
+    footer = f"{patient['name']}  |  DOB {pretty_date(date.fromisoformat(patient['dob']))}"
     canvas_class = type("PatientCanvas", (NumberedCanvas,), {"footer_name": footer})
 
     buffer = io.BytesIO()

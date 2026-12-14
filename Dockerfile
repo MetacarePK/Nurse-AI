@@ -1,10 +1,17 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MODELS_DIR=/models
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Mia's voice (Kokoro) and hearing (Whisper), downloaded once when the image is built: about 500 MB.
+ARG WHISPER_MODEL=base.en
+RUN mkdir -p /models \
+    && python -c "import urllib.request as u; base='https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/'; [u.urlretrieve(base + f, '/models/' + f) for f in ('kokoro-v1.0.onnx', 'voices-v1.0.bin')]" \
+    && python -c "from faster_whisper import download_model; download_model('${WHISPER_MODEL}', output_dir='/models/whisper')" \
+    && chmod -R a+rX /models
 
 COPY main.py .
 COPY app ./app

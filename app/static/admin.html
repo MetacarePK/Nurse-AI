@@ -107,7 +107,7 @@
       const found = reports.filter((r) => `${r.name} ${r.dob}`.toLowerCase().includes(query));
       $("rows").replaceChildren(...found.map((r) => {
         const row = document.createElement("tr");
-        for (const value of [r.name, r.dob, new Date(r.completed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })])
+        for (const value of [r.name, r.dob, new Date(r.completed).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })])
           row.insertCell().textContent = value;
         row.cells[0].dataset.initials = r.name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase();
         const link = document.createElement("a");

@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from app import ai_check
+from app import ai_check, speech, voice
 from app.answers import AnswerError, mentions_crisis, parse_answer
 from app.drafts import Drafts
 from app.pdf_report import build_pdf, pretty_date, report_filename
@@ -32,6 +33,7 @@ load_dotenv(ROOT / ".env")
 CLINIC_NAME = os.getenv("CLINIC_NAME") or "Meta X Care"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or ""
 SESSION_TTL = 24 * 60 * 60  # seconds of inactivity before a visit is forgotten
+MAX_RECORDING = 3 * 1024 * 1024  # bytes: well over the 25 seconds the page records
 REPORTS_DIR = Path(os.getenv("REPORTS_DIR") or ROOT / "reports")
 
 app = FastAPI(title="AI Nurse", docs_url=None, redoc_url=None, openapi_url=None)
@@ -42,6 +44,10 @@ stats = Stats(os.getenv("STATS_DB") or ROOT / "data" / "stats.db")
 drafts = Drafts(stats.path.parent / "drafts")
 sessions = drafts.load()
 lock = threading.Lock()
+
+mia = speech.Mia(stats.path.parent / "speech")
+if speech.available():
+    threading.Thread(target=mia.warm, daemon=True).start()
 
 
 class StartBody(BaseModel):
@@ -54,6 +60,7 @@ class AnswerBody(BaseModel):
     choices: Optional[list[int]] = None
     text: Optional[str] = Field(default=None, max_length=2000)
     follow_up: bool = False  # true when replying to an "also tell us..." question
+    spoken: bool = False  # true when `text` is what the patient said aloud
 
 
 @app.middleware("http")
@@ -148,6 +155,9 @@ def state(session_id, session):
         current.update(follow_up=True, asked=current["text"], said=pending["reply"], text=pending["ask"],
                        suggestions=[], placeholder="Type your answer")
 
+    if current:
+        current["say"], current["say_choices"] = speech.script(current)
+
     assistance = answers.get("q1_1", {}).get("values", [])
     dob = date.fromisoformat(patient["dob"])
     return {
@@ -226,7 +236,10 @@ def answer(session_id: str, body: AnswerBody):
     with lock:
         session, question = current_question(session_id, body)
         try:
-            parsed = parse_answer(question, body.choices, body.text)
+            choices, reply = body.choices, body.text
+            if body.spoken and question["type"] != "text":
+                choices, reply = voice.interpret(question, reply or "")
+            parsed = parse_answer(question, choices, reply)
         except AnswerError as error:
             if mentions_crisis(body.text):
                 session["patient"]["crisis_text"] = True
@@ -282,6 +295,41 @@ def end(session_id: str):
     with lock:
         if sessions.pop(session_id, None):
             drafts.delete(session_id)
+
+
+class SpeechBody(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+
+
+def require_voice(session_id):
+    """Speech is only made or understood for a visit in progress."""
+    with lock:
+        get_session(session_id)
+    if not speech.available():
+        raise HTTPException(503, "Voice isn't available.")
+
+
+@app.get("/api/voice")
+def voice_status():
+    return {"available": speech.available()}
+
+
+@app.post("/api/session/{session_id}/speech")
+def speak_aloud(session_id: str, body: SpeechBody):
+    require_voice(session_id)
+    return Response(mia.speak(body.text.strip()), media_type="audio/wav")
+
+
+@app.post("/api/session/{session_id}/listen")
+async def hear_reply(session_id: str, request: Request):
+    """The words in the recording sent as the request body. The recording is not saved."""
+    await run_in_threadpool(require_voice, session_id)
+    audio = bytearray()
+    async for chunk in request.stream():
+        audio += chunk
+        if len(audio) > MAX_RECORDING:
+            raise HTTPException(413, "That recording is too long.")
+    return {"text": await run_in_threadpool(mia.transcribe, bytes(audio)) if audio else ""}
 
 
 basic = HTTPBasic(auto_error=False)
