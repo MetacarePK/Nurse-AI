@@ -65,6 +65,7 @@ function clearComposer() {
   chips.replaceChildren();
   chips.className = "chips";
   field.replaceChildren();
+  $("composer").classList.remove("stacked");
   errorBox.textContent = "";
   selected = new Set();
   submit = () => {};
@@ -141,6 +142,7 @@ function showIntake() {
 }
 
 function showDobPicker() {
+  $("composer").classList.add("stacked");  // on phones the button goes underneath
   const select = (placeholder, entries) => {
     const node = el("select");
     node.setAttribute("aria-label", placeholder);
@@ -294,9 +296,10 @@ function renderQuestion(q) {
   speak([q.intro, q.text, q.options.join(". ")].filter(Boolean).join(" "));
 
   if (q.type === "single" || q.type === "multi") {
-    const input = textInput(q.placeholder);
+    const input = textInput("Or type your answer");
     chips.classList.add("tiles");
     chips.style.setProperty("--cols", columns(q.options));
+    chips.classList.toggle("two", q.options.length === 2);  // phones: only Yes / No sit side by side
     const buttons = q.options.map((label, i) => chip(label, () => {
       if (q.type === "single") return send({ choices: [i] });
       // Multi-select: the "none" option clears the others, and vice versa.
@@ -349,6 +352,24 @@ function renderDone(first) {
   // except when crisis numbers are showing: those stay on screen.
   sessionStorage.removeItem("visit");
   if (!state.crisis) nextPatientTimer = setTimeout(reset, 30000);
+}
+
+// Phones have no side rail, so Mia appears in the header (shown by the phone styles).
+const headerFace = document.querySelector(".nurse .avatar").cloneNode(true);
+headerFace.classList.add("header-face");
+document.querySelector("header").prepend(headerFace);
+
+/* ---------- phone keyboards ---------- */
+// iOS does not shrink the page when the keyboard opens, so size the app to the visible area.
+if (window.visualViewport) {
+  const fit = () => {
+    if (visualViewport.scale > 1.05) return;  // the patient is pinch-zooming
+    document.documentElement.style.setProperty("--app-height", `${visualViewport.height}px`);
+    window.scrollTo(0, 0);
+    scrollDown();
+  };
+  visualViewport.addEventListener("resize", fit);
+  fit();
 }
 
 /* ---------- controls ---------- */

@@ -28,7 +28,7 @@ body {
 }
 body.large { --size: 20px; }
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; opacity: .45; }
 :focus-visible { outline: 3px solid #6fbfa3; outline-offset: 2px; }
 
@@ -315,20 +315,125 @@ form { display: flex; gap: 10px; align-items: center; }
   .rail { display: none; }
   #subtitle { display: block; }
 }
-@media (max-width: 700px) {
-  .tablet { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
-  header, footer, .chat, .crisis { padding-inline: 14px; }
-  .msg { max-width: 90%; }
-  .msg.bot.current { padding: 12px 15px; font-size: 1em; }
-  .chips.tiles { grid-template-columns: minmax(0, 1fr); max-height: 38vh; }
-  .tiles .chip { min-height: 48px; }
-  .tiles .chip.primary { grid-column: 1; }
-  .hero h3 { font-size: 1.55em; }
-  .facts { gap: 8px; }
-  .facts li { min-width: 0; flex: 1; padding: 10px 8px; }
-  .field select { padding: 0 28px 0 12px; background-position: right 9px center; background-size: 15px; }
-  .field, form { gap: 7px; }
-  .actions .chip { min-width: 0; flex: 1; }
+/* ---------- phones (upright, or on their side) ---------- */
+/* Same identity as the laptop: the green rail becomes a green header, and one question has the screen. */
+.header-face { display: none; }
+@media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+  html, body { height: 100%; overflow: hidden; }
+  body { display: block; min-height: 0; background: var(--paper); }
+  /* --app-height is the area left above the on-screen keyboard (set in app.js). */
+  .tablet { width: 100%; height: var(--app-height, 100dvh); border: 0; border-radius: 0; box-shadow: none; }
+  .screen { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+
+  header { gap: 11px; padding: calc(12px + env(safe-area-inset-top)) 16px 11px; background: var(--pine); color: #fff; }
+  .header-face { display: block; width: 42px; height: 42px; flex: none; }
+  header h2 { font-size: 1.06em; font-weight: 700; }
+  #subtitle { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .74em; color: #a8c6bb; }
+  #subtitle:empty::after { content: "Annual Wellness Visit"; }
+  .percent { font-size: .74em; color: var(--mint); }
+  .tool { min-width: 40px; height: 38px; border: 0; border-radius: 11px; background: rgba(255, 255, 255, .12); color: #fff; font-size: 13px; }
+  .tool[aria-pressed="true"] { background: var(--mint); color: var(--pine); }
+
+  /* progress in six pieces, one per section */
+  .progress {
+    position: relative;
+    height: 16px;
+    padding: 0 16px 12px;
+    background: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, .2)) content-box, var(--pine);
+  }
+  .progress i { background: var(--mint); }
+  .progress::after {
+    content: "";
+    position: absolute;
+    inset: 0 16px 12px;
+    background: linear-gradient(to right, transparent calc(100% - 4px), var(--pine) 0) 0 0 / calc((100% + 4px) / 6) 100%;
+  }
+  .crisis { padding: 9px 16px; font-size: .8em; }
+
+  /* one question at a time; earlier answers are reached with the undo button */
+  .chat { justify-content: safe center; gap: 12px; padding: 16px; overscroll-behavior: contain; }
+  .chat > :first-child { margin-top: 0; }
+  .chat .msg:not(.current):not(.typing) { display: none; }
+  .chat .msg.me:has(+ .msg.current),
+  .chat .msg.me:has(+ .msg.intro + .msg.current),
+  .chat .msg.me:has(+ .typing) {
+    display: block;
+    align-self: center;
+    max-width: 100%;
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: #fff;
+    color: var(--pine);
+    font-size: .8em;
+  }
+  .chat .msg.me:has(+ .msg.current)::before,
+  .chat .msg.me:has(+ .msg.intro + .msg.current)::before { content: "Previous answer: "; color: var(--muted); font-weight: 500; }
+  .chat .typing { align-self: center; }
+  .msg.bot.current {
+    max-width: 100%;
+    margin-top: 0;
+    padding: 20px 18px;
+    border-radius: 20px;
+    text-align: center;
+    font-size: 1.08em;
+    line-height: 1.5;
+    box-shadow: 0 18px 36px -26px rgba(16, 59, 52, .5);
+  }
+  .msg.current .hint { margin-top: 10px; font-size: .78em; }
+
+  /* answers in a bottom panel, within reach of the thumb */
+  footer {
+    position: relative;
+    padding: 14px 14px calc(12px + env(safe-area-inset-bottom));
+    border-top: 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -10px 30px -18px rgba(16, 59, 52, .35);
+  }
+  .chips { gap: 8px; max-height: calc(var(--app-height, 100dvh) * .5); padding: 2px; overscroll-behavior: contain; }
+  .chips:not(:empty) { margin-bottom: 10px; }
+  .chips.tiles { grid-template-columns: minmax(0, 1fr); }
+  .chips.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chip { min-height: 44px; padding: 8px 14px; font-size: .9em; }
+  .tiles .chip { min-height: 48px; gap: 12px; padding: 9px 14px; border-radius: 13px; font-size: .92em; }
+  .tiles .chip:not(.primary)::before { width: 19px; height: 19px; }
+  /* Continue stays in reach even when the list is long. */
+  .tiles .chip.primary { grid-column: 1 / -1; position: sticky; bottom: 0; opacity: 1; }
+  .tiles .chip.primary:disabled { border-color: #a9c9bf; background-color: #a9c9bf; }
+  /* While typing, the options step aside to leave room above the keyboard. */
+  .main:has(.field input:focus) .chips.tiles { display: none; }
+
+  form { gap: 8px; }
+  .field { gap: 7px; }
+  .field input, .field select, .round { height: 48px; border-radius: 13px; }
+  .field input { padding: 0 15px; }
+  .round { width: 48px; }
+  .icon { width: 21px; height: 21px; }
+  .field select { padding: 0 26px 0 11px; background-position: right 8px center; background-size: 15px; }
+  /* Date of birth: three wide lists with a full-width button underneath. */
+  form.stacked { flex-wrap: wrap; }
+  form.stacked .field { flex: 1 0 100%; display: grid; grid-template-columns: 1fr 1.45fr 1.15fr; }
+  form.stacked .round { width: 100%; }
+
+  .hero { max-width: 100%; margin-bottom: 0; }
+  .hero .avatar { display: none; }  /* Mia is already in the header */
+  .hero h3 { font-size: 1.5em; }
+  .hero p { margin-top: 10px; font-size: .9em; line-height: 1.55; }
+  .hero .ask { margin-top: 20px; font-size: 1.05em; font-weight: 600; }
+  .facts { flex-wrap: nowrap; gap: 8px; margin-top: 18px; }
+  .facts li { flex: 1; min-width: 0; padding: 12px 6px; border-radius: 14px; }
+  .facts strong { font-size: 1.05em; }
+  .facts span { display: block; font-size: .7em; line-height: 1.35; }
+  .record { margin-top: 16px; padding: 2px 16px; }
+  .record div { padding: 13px 0; }
+  .tick { width: 84px; height: 84px; padding: 20px; }
+  .actions .chip { flex: 1; min-width: 0; min-height: 50px; }
+}
+/* A finger has no hover: don't leave the last-touched option looking selected. */
+@media (hover: none) {
+  .chip:hover:not(:disabled):not(.primary):not([aria-pressed="true"]) { border-color: var(--line); background-color: #fff; }
+  .tiles .chip:not(.primary):hover:not(:disabled):not([aria-pressed="true"])::before { border-color: #b9c5bf; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

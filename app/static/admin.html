@@ -42,6 +42,19 @@
     td:first-child::before { content: attr(data-initials); display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 12px; border-radius: 50%; background: var(--mint); color: var(--pine); font-size: 12px; }
     td:last-child { text-align: right; }
     #empty { padding: 36px; text-align: center; color: var(--muted); font-size: 14px; }
+    @media (max-width: 640px) {
+      .wrap { padding: 0 14px; }
+      input, #all { width: 100%; text-align: center; font-size: 16px; }
+      thead { display: none; }
+      table, tbody, tr, td { display: block; }
+      tr { padding: 14px; border-top: 1px solid var(--line); }
+      td { padding: 3px 0; white-space: normal; }
+      tr + tr td { border-top: 0; }
+      td:nth-child(2)::before { content: "Born "; color: var(--muted); }
+      td:nth-child(3)::before { content: "Completed "; color: var(--muted); }
+      td:last-child { padding-top: 10px; text-align: left; }
+      td:last-child .button { display: block; text-align: center; }
+    }
   </style>
 </head>
 <body>
