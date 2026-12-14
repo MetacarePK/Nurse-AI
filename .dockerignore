@@ -1,0 +1,9 @@
+# Secrets and patient data must never be baked into the image.
+.env
+data
+reports
+*.pdf
+.venv
+**/__pycache__
+.pytest_cache
+tests

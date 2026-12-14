@@ -1,0 +1,298 @@
+import io
+import os
+import tempfile
+import zipfile
+
+TMP = tempfile.mkdtemp()
+os.environ["STATS_DB"] = os.path.join(TMP, "stats.db")
+os.environ["REPORTS_DIR"] = os.path.join(TMP, "reports")
+os.environ["ADMIN_PASSWORD"] = "test-password"
+os.environ["AI_CHECKS"] = "off"  # tests never call the real API
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+
+import main
+
+client = TestClient(main.app)
+ADMIN = ("admin", "test-password")
+
+
+@pytest.fixture(autouse=True)
+def no_visits_left_over():
+    """Each test starts without half-finished visits from earlier ones."""
+    for session_id in list(main.sessions):
+        main.drafts.delete(session_id)
+    main.sessions.clear()
+
+
+def start(name="Ali Hassan", dob="2004-06-12"):
+    response = client.post("/api/session", json={"name": name, "dob": dob})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def reply(state, pick):
+    """pick(question) returns the request body for the current question."""
+    question = state["question"]
+    response = client.post(f"/api/session/{state['session_id']}/answer",
+                           json={"question_id": question["id"], **pick(question)})
+    assert response.status_code == 200, f"{question['id']}: {response.text}"
+    return response.json()
+
+
+def finish(state, choose):
+    seen = []
+    while state["question"]:
+        seen.append(state["question"]["id"])
+        state = reply(state, choose)
+    return state, seen
+
+
+def lowest(question):
+    if question["type"] in ("single", "multi"):
+        return {"choices": [0]}
+    return {"text": "1"}
+
+
+def highest(question):
+    if question["type"] == "single":
+        return {"choices": [len(question["options"]) - 1]}
+    if question["type"] == "multi":
+        return {"choices": [i for i in range(len(question["options"])) if i != question["exclusive"]]}
+    return {"text": "40" if question["id"] == "q3_1_years" else "2" if question["type"] == "number" else "Lower back"}
+
+
+def saved(state):
+    return main.sessions[state["session_id"]]["report"]
+
+
+def pdf_text(state):
+    return " ".join(page.extract_text() for page in PdfReader(saved(state)).pages)
+
+
+def test_name_and_dob_are_required():
+    for body in ({}, {"name": "Ali"}, {"name": "", "dob": "2000-01-01"}, {"name": "Ali", "dob": "2000-02-30"},
+                 {"name": "Ali", "dob": "2999-01-01"}, {"name": "12345", "dob": "2000-01-01"}):
+        assert client.post("/api/session", json=body).status_code == 422, body
+
+
+def test_healthy_path_skips_branches_and_builds_pdf():
+    state, seen = finish(start(), lowest)
+    assert not [q for q in seen if q.startswith(("q2_2_", "q4_1_", "q4_2_", "q3_3"))]
+    assert not state["crisis"] and state["progress"] == 100
+    text = pdf_text(state)
+    assert saved(state).name.startswith("Ali-Hassan_DOB-2004-06-12_AWV-")
+    assert "Ali Hassan" in text and "12 June 2004" in text and "URGENT" not in text
+
+
+def test_high_risk_path_raises_every_branch_and_flags():
+    state, seen = finish(start("Mary O'Neil", "1956-03-02"), highest)
+    for qid in ("q2_2_9", "q3_1_packs", "q3_3a", "q4_1_bathing", "q4_2_finances", "q5_1_count", "q6_3_naloxone"):
+        assert qid in seen, qid
+    assert state["crisis"]
+    text = " ".join(pdf_text(state).split())
+    for expected in ("URGENT", "PHQ-9 total", "Low-dose CT", "80 pack-years", "AUDIT-C", "Fall", "Z60.2"):
+        assert expected in text, expected
+
+
+def test_back_removes_the_last_answer():
+    state = start()
+    first = state["question"]["id"]
+    state = reply(state, lowest)
+    state = client.post(f"/api/session/{state['session_id']}/back").json()
+    assert state["question"]["id"] == first and state["history"] == []
+
+
+def test_lowercase_names_are_capitalised():
+    assert start("sara o'neil")["patient"]["name"] == "Sara O'Neil"
+    assert start("Ronald McDonald")["patient"]["name"] == "Ronald McDonald"
+
+
+def test_typed_answers():
+    state = start()
+    while state["question"]["id"] != "q1_2":
+        state = reply(state, lowest)
+    url = f"/api/session/{state['session_id']}/answer"
+    assert client.post(url, json={"question_id": "q1_2", "text": "banana"}).status_code == 422
+    assert client.post(url, json={"question_id": "q1_2", "text": "3"}).status_code == 422
+    state = client.post(url, json={"question_id": "q1_2", "text": "very good"}).json()
+    assert state["history"][-1]["answer"] == "Very Good"
+    assert client.post(url, json={"question_id": "q1_2", "choices": [0]}).status_code == 409
+
+
+def test_crisis_words_show_the_alert_even_when_not_an_answer():
+    state = start()
+    state = reply(state, lambda q: {"text": "I want to die"})
+    assert state["crisis"] and state["error"]
+
+
+def test_admin_counts_one_pdf_per_visit():
+    before = client.get("/api/admin/stats", auth=ADMIN).json()
+    state, seen = finish(start(), lowest)
+    state = client.post(f"/api/session/{state['session_id']}/back").json()
+    finish(state, lowest)  # finishing again replaces the same file
+    after = client.get("/api/admin/stats", auth=ADMIN).json()
+    assert after["pdfs"] == before["pdfs"] + 1
+    assert after["answers"] == before["answers"] + len(seen)
+    assert client.get("/admin", auth=ADMIN).status_code == 200
+
+
+def test_patient_never_receives_the_pdf():
+    state, _ = finish(start(), lowest)
+    assert client.get(f"/api/session/{state['session_id']}/pdf").status_code == 404
+    assert ".pdf" not in client.get(f"/api/session/{state['session_id']}").text
+
+
+def test_same_name_and_dob_do_not_overwrite_each_other():
+    first, _ = finish(start("Same Person", "1950-01-01"), lowest)
+    second, _ = finish(start("Same Person", "1950-01-01"), lowest)
+    assert saved(first) != saved(second) and saved(first).exists() and saved(second).exists()
+
+
+def test_failed_save_can_be_retried(monkeypatch):
+    def broken(*args):
+        raise OSError("disk full")
+
+    state = start()
+    monkeypatch.setattr(main, "build_pdf", broken)
+    while True:
+        question = state["question"]
+        response = client.post(f"/api/session/{state['session_id']}/answer",
+                               json={"question_id": question["id"], **lowest(question)})
+        if response.status_code != 200:
+            break
+        state = response.json()
+    assert response.status_code == 500
+    monkeypatch.undo()
+    state = reply(state, lowest)
+    assert state["question"] is None and saved(state).exists()
+
+
+def test_admin_needs_the_password(monkeypatch):
+    for url in ("/admin", "/api/admin/stats", "/api/admin/reports", "/api/admin/reports.zip", "/api/admin/reports/x.pdf"):
+        assert client.get(url).status_code == 401, url
+        assert client.get(url, auth=("admin", "wrong")).status_code == 401, url
+    monkeypatch.setattr(main, "ADMIN_PASSWORD", "")
+    assert client.get("/api/admin/reports", auth=ADMIN).status_code == 503
+
+
+def test_admin_downloads_one_report_or_all():
+    state, _ = finish(start("Zara Sheikh", "1955-07-09"), lowest)
+    name = saved(state).name
+    listed = client.get("/api/admin/reports", auth=ADMIN).json()
+    assert listed[0]["file"] == name and listed[0]["name"] == "Zara Sheikh" and listed[0]["dob"] == "9 July 1955"
+    one = client.get(f"/api/admin/reports/{name}", auth=ADMIN)
+    assert one.status_code == 200 and one.content == saved(state).read_bytes()
+    everything = client.get("/api/admin/reports.zip", auth=ADMIN)
+    assert sorted(zipfile.ZipFile(io.BytesIO(everything.content)).namelist()) == sorted(r["file"] for r in listed)
+    assert client.get("/api/admin/reports/..%2Fmain.py", auth=ADMIN).status_code == 404
+
+
+def test_same_name_and_dob_continue_where_they_left_off():
+    state = start("Ali Hassan", "2004-06-12")
+    for _ in range(5):
+        state = reply(state, lowest)
+
+    again = start("  ali   HASSAN ", "2004-06-12")
+    assert again["resumed"] and again["session_id"] == state["session_id"]
+    assert again["question"]["id"] == state["question"]["id"] and len(again["history"]) == 5
+
+    assert start("Ali Hassan", "2004-06-13")["history"] == []
+    assert start("Ali Hasan", "2004-06-12")["history"] == []
+
+
+def test_progress_survives_a_restart():
+    state = start()
+    state = reply(reply(state, lowest), lowest)
+    main.sessions.clear()
+    main.sessions.update(main.drafts.load())  # what happens when the app starts
+    again = start()
+    assert again["question"]["id"] == state["question"]["id"] and len(again["history"]) == 2
+
+
+def test_finished_and_expired_visits_are_not_continued():
+    finished, _ = finish(start(), lowest)
+    assert not (main.drafts.folder / f"{finished['session_id']}.json").exists()
+    fresh = start()
+    assert fresh["session_id"] != finished["session_id"] and fresh["history"] == []
+
+    fresh = reply(fresh, lowest)
+    main.sessions[fresh["session_id"]]["seen"] -= main.SESSION_TTL + 1
+    assert start()["history"] == []
+    assert not (main.drafts.folder / f"{fresh['session_id']}.json").exists()
+
+
+PROXY = {"id": "q1_1_proxy_name", "text": "What is their name and relationship to you?", "suggestions": []}
+
+
+def at_caregiver_name():
+    state = start("Care Giver", "1950-05-05")
+    picks = {"q1_1": {"choices": [4]}, "q1_1_proxy": {"choices": [1]}}
+    while state["question"]["id"] != "q1_1_proxy_name":
+        state = reply(state, lambda q: picks.get(q["id"], lowest(q)))
+    return state
+
+
+def test_incomplete_answer_gets_one_follow_up(monkeypatch):
+    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What is their relationship to you?"])
+    state = reply(at_caregiver_name(), lambda q: {"text": "sara"})
+    question = state["question"]
+    assert question["id"] == "q1_1_proxy_name" and question["follow_up"] and question["said"] == "sara"
+    assert question["text"] == "What is their relationship to you?"
+
+    state = reply(state, lambda q: {"text": "daughter", "follow_up": True})
+    assert state["history"][-1]["answer"] == "sara; daughter"
+    assert state["question"]["id"] != "q1_1_proxy_name"
+
+
+def test_undo_during_a_follow_up_asks_the_question_again(monkeypatch):
+    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What is their relationship to you?"])
+    state = reply(at_caregiver_name(), lambda q: {"text": "sara"})
+    answered = len(state["history"])
+    state = client.post(f"/api/session/{state['session_id']}/back").json()
+    assert not state["question"].get("follow_up") and len(state["history"]) == answered
+
+
+def test_ai_check_is_off_without_a_key_and_never_blocks(monkeypatch):
+    calls = []
+    monkeypatch.setattr(main.ai_check, "_ask_model", lambda *args: calls.append(args) or ["relationship"])
+    monkeypatch.delenv("AI_CHECKS")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    assert main.ai_check.follow_ups(PROXY, "sara") == [] and not calls
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    assert main.ai_check.follow_ups(PROXY, "sara") == ["What is their relationship to you?"]
+    assert calls[0] == ("What is their name and relationship to you?",
+                        main.ai_check.REQUIRED_DETAILS["q1_1_proxy_name"], "sara")
+
+    def broken(*args):
+        raise TimeoutError
+
+    monkeypatch.setattr(main.ai_check, "_ask_model", broken)
+    assert main.ai_check.follow_ups(PROXY, "sara") == []
+
+
+def test_request_sent_to_openrouter(monkeypatch):
+    import httpx
+
+    seen = {}
+
+    def fake_post(url, json, headers, timeout):
+        seen.update(url=url, body=json, headers=headers)
+        content = '{"missing": ["relationship"]}'
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(main.ai_check.httpx, "post", fake_post)
+    monkeypatch.delenv("AI_CHECKS")
+    monkeypatch.delenv("AI_MODEL", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+
+    assert main.ai_check.follow_ups(PROXY, "sara") == ["What is their relationship to you?"]
+    assert seen["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert seen["body"]["model"] == "openai/gpt-4o-mini"
+    assert seen["body"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
+    assert seen["headers"]["Authorization"] == "Bearer test"
+    assert "Care Giver" not in str(seen["body"])

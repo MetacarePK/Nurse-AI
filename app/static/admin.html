@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · AI Nurse</title>
+  <link rel="stylesheet" href="/static/fonts.css">
+  <style>
+    :root { --pine: #103b34; --accent: #1f7a63; --mint: #d5ede1; --paper: #faf8f4; --ink: #16241f; --muted: #66756f; --line: #e6e1d7; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    body { min-height: 100vh; font-family: var(--font); background: var(--paper); color: var(--ink); -webkit-font-smoothing: antialiased; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 0 24px; }
+    header { background: var(--pine); color: #fff; padding: 28px 0 80px; }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+    .mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--mint); color: var(--pine); }
+    .mark svg { width: 26px; height: 26px; }
+    .title { flex: 1; }
+    h1 { font: 600 26px/1.25 var(--font); }
+    header p { font-size: 13px; color: #a8c6bb; }
+    #status { font-size: 12px; color: #a8c6bb; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: -52px; }
+    article { padding: 22px 26px; background: #fff; border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 20px 40px -30px rgba(16, 59, 52, .5); }
+    article h2 { font-size: 13px; font-weight: 600; color: var(--muted); }
+    article strong { display: block; margin: 6px 0 2px; font: 600 52px/1.15 var(--font); color: var(--pine); }
+    article p { font-size: 13px; color: var(--muted); }
+    .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 36px 0 14px; }
+    .bar h2 { flex: 1; font: 600 20px var(--font); }
+    input { padding: 11px 16px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; font: inherit; font-size: 14px; }
+    input:focus { outline: 0; border-color: var(--accent); }
+    .button { display: inline-block; padding: 11px 18px; border: 1.5px solid var(--accent); border-radius: 12px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .button.light { padding: 8px 14px; border-color: var(--line); background: #fff; color: var(--accent); }
+    .button.light:hover { border-color: var(--accent); background: #ecf6f1; }
+    .icon { width: 15px; height: 15px; margin-right: 7px; vertical-align: -2px; }
+    .table { overflow-x: auto; margin-bottom: 40px; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 14px 20px; text-align: left; white-space: nowrap; }
+    th { font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
+    tr + tr td { border-top: 1px solid #f1ede5; }
+    td:first-child { font-weight: 600; }
+    td:first-child::before { content: attr(data-initials); display: inline-grid; place-items: center; width: 34px; height: 34px; margin-right: 12px; border-radius: 50%; background: var(--mint); color: var(--pine); font-size: 12px; }
+    td:last-child { text-align: right; }
+    #empty { padding: 36px; text-align: center; color: var(--muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg></span>
+      <div class="title">
+        <h1>Admin dashboard</h1>
+        <p>Annual Wellness Visit · Nurse Mia</p>
+      </div>
+      <span id="status">Loading…</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="cards">
+      <article><h2>PDFs generated</h2><strong id="pdfs">–</strong><p><span id="pdfs_today">–</span> today</p></article>
+      <article><h2>Questions answered</h2><strong id="answers">–</strong><p><span id="answers_today">–</span> from visits started today</p></article>
+    </div>
+
+    <div class="bar">
+      <h2>Patient reports</h2>
+      <input id="search" type="search" placeholder="Search name or birth date" size="26" aria-label="Search reports">
+      <a id="all" class="button" href="/api/admin/reports.zip" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>Download all (ZIP)</a>
+    </div>
+    <div class="table">
+      <table>
+        <thead><tr><th>Patient</th><th>Date of birth</th><th>Completed</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden></p>
+    </div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let reports = [];
+
+    async function get(path) {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error();
+      return response.json();
+    }
+
+    function showReports() {
+      const query = $("search").value.trim().toLowerCase();
+      const found = reports.filter((r) => `${r.name} ${r.dob}`.toLowerCase().includes(query));
+      $("rows").replaceChildren(...found.map((r) => {
+        const row = document.createElement("tr");
+        for (const value of [r.name, r.dob, new Date(r.completed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })])
+          row.insertCell().textContent = value;
+        row.cells[0].dataset.initials = r.name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase();
+        const link = document.createElement("a");
+        link.className = "button light";
+        link.href = `/api/admin/reports/${encodeURIComponent(r.file)}`;
+        link.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>Download PDF';
+        row.insertCell().appendChild(link);
+        return row;
+      }));
+      $("all").hidden = reports.length === 0;
+      $("empty").hidden = found.length > 0;
+      $("empty").textContent = reports.length ? "No report matches your search." : "No reports yet. They appear here when a patient finishes.";
+    }
+
+    async function load() {
+      try {
+        const [totals, list] = await Promise.all([get("/api/admin/stats"), get("/api/admin/reports")]);
+        for (const [key, value] of Object.entries(totals)) $(key).textContent = value.toLocaleString();
+        reports = list;
+        showReports();
+        $("status").textContent = `Updated ${new Date().toLocaleTimeString()} · refreshes every 10 seconds`;
+      } catch {
+        $("status").textContent = "Couldn't load the dashboard. Retrying…";
+      }
+    }
+    $("search").oninput = showReports;
+    load();
+    setInterval(load, 10000);
+  </script>
+</body>
+</html>

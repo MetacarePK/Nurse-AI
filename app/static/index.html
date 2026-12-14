@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nurse Mia · Annual Wellness Visit</title>
+  <link rel="preload" href="/static/fonts/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="tablet">
+    <div class="screen">
+      <aside class="rail">
+        <div class="brand">
+          Annual Wellness Visit
+        </div>
+
+        <div class="nurse">
+          <svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="24" fill="#d5ede1"/>
+            <path d="M9.5 43c1.2-8.6 7.2-12.2 14.500-12.2S37.300 34.400 38.500 43a24 24 0 0 1-29 0z" fill="#1f7a63"/>
+            <path d="m19.500 31.5 4.5 5 4.500-5z" fill="#fff"/>
+            <circle cx="24" cy="21.500" r="9.500" fill="#f2c4a2"/>
+            <path d="M14 22c-.5-8 3.5-12 10-12s10.500 4 10 12c-3-1-6-3-7.500-6-2.500 3.800-7 6-12.500 6z" fill="#3d2821"/>
+            <path d="M16 11.500h16l-2.200-6H18.200z" fill="#fff"/>
+            <path d="M23 6.500h2v1.800h1.800v2H25v1.800h-2v-1.800h-1.800v-2H23z" fill="#e5604d"/>
+            <path d="M20.500 25.500c2 1.800 5 1.800 7 0" stroke="#8a4b38" stroke-width="1.400" fill="none" stroke-linecap="round"/>
+          </svg>
+          <div>
+            <h1>Nurse Mia</h1>
+            <p>Your visit assistant</p>
+          </div>
+        </div>
+
+        <div id="patientCard" class="patient" hidden>
+          <strong id="patientName"></strong>
+          <span id="patientDob"></span>
+        </div>
+
+        <ol id="steps" class="steps" aria-label="Sections"></ol>
+
+        <p class="rail-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          About 10–20 minutes
+        </p>
+      </aside>
+
+      <div class="main">
+        <header>
+          <div class="who">
+            <h2 id="title">Welcome</h2>
+            <p id="subtitle"></p>
+          </div>
+          <span id="progressLabel" class="percent" hidden></span>
+          <button id="textSize" class="tool" type="button" aria-pressed="false" title="Larger text">A<b>A</b></button>
+        </header>
+        <div id="progress" class="progress" hidden><i id="bar"></i></div>
+
+        <div id="crisis" class="crisis" role="alert" hidden>
+          <strong>You're not alone. Please tell a staff member now.</strong>
+          <span>You can also call or text <a href="tel:988">988</a> (Suicide &amp; Crisis Lifeline), or call <a href="tel:911">911</a> if you are in immediate danger.</span>
+        </div>
+
+        <section id="chat" class="chat" aria-live="polite"></section>
+
+        <footer>
+          <div id="error" class="error" role="alert"></div>
+          <div id="chips" class="chips"></div>
+          <form id="composer" autocomplete="off" novalidate>
+            <button id="back" class="round ghost" type="button" title="Change my last answer" aria-label="Change my last answer" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+            <div id="field" class="field"></div>
+            <button id="send" class="round" type="submit" aria-label="Send"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
+          </form>
+        </footer>
+      </div>
+    </div>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

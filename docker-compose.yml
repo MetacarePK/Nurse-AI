@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    image: ai-nurse:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in the .env file}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - app-data:/app/data       # half-finished visits and dashboard counts
+      - app-reports:/app/reports # finished PDFs
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data   # HTTPS certificates
+      - caddy-config:/config
+
+volumes:
+  app-data:
+  app-reports:
+  caddy-data:
+  caddy-config:

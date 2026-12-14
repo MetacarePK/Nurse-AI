@@ -1,0 +1,134 @@
+For the AI Annual Wellness Visit Nurse. Below is a developer-ready branching script covering all required CMS Annual Wellness Visit (AWV) domains (G0438 and G0439). Each module includes patient-facing phrasing, scored answer options, conditional branching rules, and EHR clinical triggers.
+
+Module 1: Demographics & Self-Rated Health
+
+Pre-populate demographics from the EHR when available and ask the patient to confirm.
+
+Q1.1 (Accessibility & Language): "Before we start, do you need any language, hearing, or visual assistance for today's visit?"
+Options: No | Yes (Specify: Interpreter, Large Print, Audio Assist, Caregiver Present)
+Branching: If Yes, log Caregiver/Proxy Respondent if another person is answering on the patient's behalf.
+Q1.2 (General Health Self-Rating): "In general, would you say your health is:"
+Options: Excellent (1) | Very Good (2) | Good (3) | Fair (4) | Poor (5)
+Trigger: Score of 4 or 5 flags Suboptimal Self-Rated Health on the clinician summary.
+Module 2: Psychosocial Risks
+
+A. Depression (PHQ-2 to PHQ-9)
+
+Q2.1 (PHQ-2): "Over the last 2 weeks, how often have you been bothered by: (a) little interest or pleasure in doing things, or (b) feeling down, depressed, or hopeless?"
+Options (score each item): Not at all (0) | Several days (1) | More than half the days (2) | Nearly every day (3)
+Branching: If combined PHQ-2 score is 3 or greater, branch to Q2.2 (PHQ-9 Items 3 through 9). Otherwise, skip to Q2.3.
+Q2.2 (PHQ-9 Expansion): Ask remaining 7 PHQ-9 items (sleep, energy, appetite, self-worth, concentration, psychomotor changes, self-harm thoughts) using the same 0–3 scale.
+Trigger:
+Total PHQ-9 score 10 or greater: Flag Moderate-to-Severe Depression Screen (ICD-10 R45.89 / F32.9 review) and queue behavioral health referral.
+Item 9 (self-harm) score 1 or greater: Trigger immediate live clinical escalation alert before ending the call/session.
+B. Stress, Anger & Social Isolation
+
+Q2.3 (Stress): "How often have you felt overwhelmed by stress or unable to control important things in your life over the past month?"
+Options: Never (0) | Almost Never (1) | Sometimes (2) | Fairly Often (3) | Very Often (4)
+Trigger: Score of 3 or 4 flags Elevated Stress.
+Q2.4 (Anger): "How often do you feel irritable or have trouble controlling your temper?"
+Options: Rarely or Never (0) | Sometimes (1) | Often (2)
+Trigger: Score of 2 flags Anger/Irritability Risk.
+Q2.5 (Social Isolation & Loneliness): "How often do you feel lonely or isolated from those around you, and do you have someone you can rely on if you need help?"
+Options: Rarely lonely + Has support (0) | Sometimes lonely (1) | Often lonely or No reliable support (2)
+Trigger: Score of 2 flags Social Isolation / SDOH Risk (Z60.2).
+C. Pain & Fatigue
+
+Q2.6 (Pain): "Over the past week, have you had physical pain that interfered with your daily activities?"
+Options: None (0) | Mild (1) | Moderate (2) | Severe (3)
+Branching: If 2 or 3, ask: "Where is the pain located, and have you had it for more than 3 months?"
+Trigger: Score of 2 or 3 flags Functional Pain Assessment Needed.
+Q2.7 (Fatigue): "Over the past week, how would you rate your average level of fatigue or tiredness?"
+Options: None (0) | Mild (1) | Moderate (2) | Severe (3)
+Trigger: Score of 3 flags Severe Fatigue Workup.
+Module 3: Behavioral Risks
+
+A. Tobacco & Nicotine
+
+Q3.1 (Tobacco Screen): "Do you currently use any tobacco or nicotine products, including cigarettes, cigars, smokeless tobacco, or vapes/e-cigarettes?"
+Options: Never used (0) | Former user (1) | Current user (2)
+Branching:
+If Current user (2): Ask "How many cigarettes/uses per day, and are you interested in quitting in the next 30 days?"
+If Former user (1) or Current user (2) and age 50–80: Ask "How many years did you smoke, and how many packs per day on average?" (Calculates pack-years).
+Trigger:
+Current user: Flag Tobacco Cessation Counseling (CPT 99406/99407).
+20 or more pack-years (current smoker or quit within last 15 years, age 50–80): Flag Low-Dose CT Lung Cancer Screening Eligible.
+B. Alcohol (AUDIT-C)
+
+Q3.2 (Alcohol Gate): "How often do you have a drink containing alcohol?"
+Options: Never (0) | Monthly or less (1) | 2–4 times a month (2) | 2–3 times a week (3) | 4 or more times a week (4)
+Branching: If Never (0), score 0 and skip to Q3.4. Otherwise, ask Q3.3.
+Q3.3 (AUDIT-C Quantity & Binge):
+Part A: "On a typical day when you drink, how many standard drinks do you have?" (1–2 [0] | 3–4 [1] | 5–6 [2] | 7–9 [3] | 10+ [4])
+Part B: "How often do you have 4 or more drinks (women/adults 65+) or 5 or more drinks (men under 65) on one occasion?" (Never [0] | Less than monthly [1] | Monthly [2] | Weekly [3] | Daily or almost daily [4])
+Trigger: Total AUDIT-C score 3 or greater (women) or 4 or greater (men) flags Unhealthy Alcohol Use (G0442 Alcohol Misuse Screening).
+C. Illicit & Prescription Drug Use
+
+Q3.4 (Substance Screen): "In the past year, have you used any recreational drugs or used prescription medications (such as pain pills or sedatives) for non-medical reasons or in higher doses than prescribed?"
+Options: No (0) | Yes (1)
+Branching: If Yes (1), ask: "Which substances or medications, and how often?"
+Trigger: Yes (1) flags Substance Use / Opioid Risk Review.
+D. Physical Activity, Nutrition, Oral & Sexual Health
+
+Q3.5 (Exercise): "How many days per week do you do moderate-to-vigorous physical activity (like brisk walking) for at least 30 minutes?"
+Options: 0 days (2) | 1–2 days (1) | 3–4 days (0) | 5 or more days (0)
+Trigger: Score of 1 or 2 (less than 150 minutes/week) flags Physical Activity Counseling.
+Q3.6 (Nutrition): "How many servings of fruits and vegetables do you eat on a typical day, and do you have trouble affording or accessing healthy food?"
+Options: 3+ servings, no food access issues (0) | 1–2 servings (1) | 0 servings OR food insecurity reported (2)
+Trigger: Score of 2 flags Nutrition Counseling / SDOH Food Insecurity (Z59.41).
+Q3.7 (Oral Health): "Have you seen a dentist in the past 12 months, or do you have any tooth pain, bleeding gums, or trouble chewing?"
+Options: Seen dentist in past year, no issues (0) | Over 12 months since last dental visit (1) | Active pain or trouble chewing (2)
+Trigger: Score of 1 or 2 flags Dental Referral / Oral Health Risk.
+Q3.8 (Sexual Health): "Are you sexually active, and do you have any concerns about sexual health, function, or sexually transmitted infections?"
+Options: Not sexually active (0) | Sexually active, no concerns (0) | Sexually active with concerns or new partners (1)
+Trigger: Score of 1 flags STI / Sexual Health Counseling.
+Module 4: Functional Ability (ADLs & IADLs)
+
+Use a grouped screen first to respect the 20-minute cap, expanding only when deficits exist.
+
+Q4.1 (ADLs Screen): "Do you need help from another person or special equipment with any of the following: bathing, dressing, grooming, eating, using the toilet, or getting in and out of a bed or chair?"
+Options: No, completely independent (0) | Yes, need help with one or more (1)
+Branching: If Yes (1), iterate through the 6 items (Bathing, Dressing, Grooming, Feeding, Toileting, Transferring/Ambulation) with options: Independent | Needs assistive device | Needs human help.
+Trigger: Any Needs human help flags ADL Impairment / Home Health & Caregiver Support Evaluation.
+Q4.2 (IADLs Screen): "Do you need help with any everyday tasks such as using the phone, preparing meals, housekeeping, laundry, transportation, grocery shopping, taking medications, or managing money?"
+Options: No, completely independent (0) | Yes, need help with one or more (1)
+Branching: If Yes (1), iterate through the 8 items (Telephone, Food Prep, Housekeeping, Laundry, Transportation, Shopping, Medications, Finances) with options: Independent | Needs some help | Unable to do.
+Trigger: Deficit in Medications flags High-Risk Medication Non-Adherence; deficit in Finances or Transportation flags Cognitive / Social Support Review.
+Module 5: Safety Screenings (Falls, Hearing, Home & Driving)
+
+Q5.1 (Fall Risk - CDC STEADI 3-Key Questions):
+"Have you fallen in the past 12 months?" (No [0] | Yes [2])
+"Do you feel unsteady when standing or walking?" (No [0] | Yes [1])
+"Do you worry about falling?" (No [0] | Yes [1])
+Branching: If Yes to falling in the past 12 months, ask: "How many times did you fall, and were you injured?"
+Trigger: Any Yes response (score 1 or greater) flags Positive Fall Risk (CPT 3288F / 1100F) and prompts a Timed Up and Go (TUG) test by clinic staff.
+Q5.2 (Hearing Impairment): "Do you have difficulty hearing the television, phone conversations, or people speaking in a noisy room?"
+Options: No (0) | Sometimes (1) | Yes, frequently (2) | Already wear hearing aids (0)
+Trigger: Score of 1 or 2 flags Audiology / Hearing Screen Needed.
+Q5.3 (Home & Motor Vehicle Safety): "Please check any safety gaps that apply to you right now:"
+Options (Multi-select): None of these apply (0) | No working smoke or carbon monoxide detector (1) | Loose throw rugs, poor lighting, or lack of grab bars in bathroom (1) | Do not always wear a seat belt in a car (1)
+Trigger: Any selected gap flags Home / Vehicle Safety Education.
+Q5.4 (Driving Safety): "Do you currently drive a motor vehicle?"
+Options: No (0) | Yes (1)
+Branching: If Yes (1), ask: "Have you had any near-misses, trouble seeing road signs/glare at night, or family concerns about your driving?" (No [0] | Yes [1])
+Trigger: Yes (1) on follow-up flags Driving Safety Evaluation.
+Module 6: Histories, Medications, Care Team & Memory Pre-Screen
+
+Q6.1 (Medical & Surgical History - G0438 vs G0439):
+Initial (G0438): "Have you ever been hospitalized, had surgery, or been diagnosed with major conditions like heart disease, diabetes, high blood pressure, stroke, COPD/asthma, or cancer?"
+Subsequent (G0439): "Since your last wellness visit, have you had any new diagnoses, hospitalizations, ER visits, or surgeries?"
+Trigger: Any new event updates Problem List and Surgical History for clinician reconciliation.
+Q6.2 (Family History):
+Initial (G0438): "Have your parents, brothers, sisters, or children had heart disease, stroke, diabetes, high blood pressure, or cancer?"
+Subsequent (G0439): "Have there been any new major health diagnoses in your immediate family since your last visit?"
+Q6.3 (Medications & Opioid Check): "Are you currently taking all medications on your EHR list as prescribed, and are you taking any over-the-counter drugs, vitamins, or herbal supplements not listed?"
+Options: List is accurate, no changes (0) | Have additions, removals, or side effects to report (1)
+Branching (Opioid Rule): Check EHR active med list automatically. If an active opioid prescription is present, ask: "Are you still taking your prescribed opioid pain medication, and do you have Naloxone (Narcan) at home?"
+Trigger: Discrepancies flag Medication Reconciliation Required; active opioid flags CMS Opioid Safety & Naloxone Review.
+Q6.4 (Providers & DME Suppliers): "Aside from this clinic, do you see any specialists, behavioral health providers, or use medical equipment suppliers (like oxygen, CPAP, or walkers)?"
+Options: No others (0) | Yes (Capture provider/supplier name and specialty)
+Q6.5 (Subjective Memory Pre-Screen for Clinician Handoff): "Have you, or has anyone close to you, noticed any new trouble with your memory, word-finding, or confusion over the past year?"
+Options: No (0) | Yes, occasionally (1) | Yes, frequently (2)
+Trigger: Score of 1 or 2 flags Subjective Cognitive Concern on the provider's screen so the clinician performs a formal structured cognitive tool (e.g., Mini-Cog, MoCA, or GPCOG) during the exam.
+Q6.6 (Advance Care Planning): "Do you have a living will or healthcare proxy on file, and would you like to discuss advance care planning with your provider today?"
+Options: On file, no discussion needed | On file, want to review | Not on file, want to discuss today (Triggers CPT 99497) | Not on file, decline discussion today
