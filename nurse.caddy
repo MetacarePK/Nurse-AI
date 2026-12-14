@@ -1,3 +1,4 @@
+# Add this block to the END of the server's existing Caddyfile. Do not replace that file.
 nurse.metacare.one {
 	encode gzip
 
@@ -9,5 +10,5 @@ nurse.metacare.one {
 		-Server
 	}
 
-	reverse_proxy app:8000
+	reverse_proxy nurse-ai:8000
 }

@@ -12,23 +12,18 @@ services:
       - app-reports:/app/reports # finished PDFs
     expose:
       - "8000"
+    networks:
+      proxy:
+        aliases:
+          - nurse-ai             # the name the server's Caddy uses to reach the app
 
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    depends_on:
-      - app
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data   # HTTPS certificates
-      - caddy-config:/config
+# The server already runs a Caddy on ports 80 and 443, so this project does not start one.
+# The app joins that Caddy's Docker network; nurse.caddy goes into its Caddyfile.
+networks:
+  proxy:
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK in the .env file}
+    external: true
 
 volumes:
   app-data:
   app-reports:
-  caddy-data:
-  caddy-config:

@@ -20,5 +20,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=4)"
 
 # One worker only: visits in progress are held in this process's memory.
-# Only the Caddy container can reach this port, so its forwarded headers are trusted.
+# The port is not published; requests arrive through the server's Caddy, so its forwarded headers are trusted.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

@@ -16,21 +16,35 @@ python3 -m venv .venv
 
 ## Deploy to nurse.metacare.one
 
-On the server you need Docker with the Compose plugin.
+The server already runs Caddy in a container (`remiai-caddy-1`) on ports 80 and 443. This app joins that
+Caddy's Docker network and publishes no ports of its own.
 
 1. Add a DNS **A record** for `nurse.metacare.one` pointing to the server's public IP.
-2. Open ports **80** and **443**. Nothing else on the server may be using them.
-3. Copy the project to the server. Leave out `.env`, `data/`, `reports/` and `.venv/`.
-4. In the project folder:
+2. Copy the project to `/opt/Nurse-AI`. Leave out `.env`, `data/`, `reports/` and `.venv/`.
+3. Start the app:
 
 ```bash
+cd /opt/Nurse-AI
 cp .env.example .env
-nano .env                      # set ADMIN_PASSWORD (required)
+nano .env                      # set ADMIN_PASSWORD, PROXY_NETWORK and OPENROUTER_API_KEY
 docker compose up -d --build
-docker compose logs -f         # watch it start; Ctrl+C stops watching
+docker compose ps              # should show "healthy" after a few seconds
 ```
 
-5. Open https://nurse.metacare.one and https://nurse.metacare.one/admin (user `admin`).
+4. Back up the existing Caddyfile, then add the block in `nurse.caddy` to the end of it. To find the file:
+
+```bash
+docker inspect remiai-caddy-1 --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
+```
+
+5. Check the file, then reload. Reload only if the check passes:
+
+```bash
+docker exec remiai-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+docker exec remiai-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+```
+
+6. Open https://nurse.metacare.one and https://nurse.metacare.one/admin (user `admin`).
 
 To update: copy the new files, then `docker compose up -d --build`.
 
