@@ -178,7 +178,7 @@ header h2 { font: 600 1.3em/1.25 var(--font); }
   letter-spacing: -.01em;
 }
 .msg.current .hint { margin-top: 6px; font: .84em/1.5 var(--font); color: var(--muted); }
-.msg.new { animation: rise .35s ease-out; }
+.msg.new { animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 
 .typing { display: flex; gap: 5px; padding-block: 8px; }
@@ -245,7 +245,9 @@ footer { padding: 14px 30px 20px; border-top: 1px solid var(--line); background:
 }
 .tiles .chip:not(.primary):hover:not(:disabled)::before { border-color: var(--accent); }
 .tiles .chip[aria-pressed]::before { border-radius: 6px; }
+.chip.picked, .chip.picked:disabled { border-color: var(--accent); background-color: var(--mint); opacity: 1; }
 .chip[aria-pressed="true"], .chip[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--accent); background-color: var(--mint); }
+.tiles .chip.picked::before,
 .tiles .chip[aria-pressed="true"]::before {
   border-color: var(--accent);
   background: var(--accent) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><path d='M5 12.5 10 17.5 19 7'/></svg>") center / 13px no-repeat;

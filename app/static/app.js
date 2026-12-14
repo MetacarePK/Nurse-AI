@@ -213,22 +213,22 @@ async function run(request) {
 async function send(payload) {
   if (busy) return;
   const question = state.question;
-  const waiting = [];
-  // A typed answer may be checked before the next question, so show it straight away.
-  if (question.type === "text" && payload.text) {
-    waiting.push(bubble("me", payload.text, "new"), bubble("bot", "", "typing"));
-    waiting[1].append(el("i"), el("i"), el("i"));
-    scrollDown();
-  }
+  // Show the answer at once, so a tap never seems ignored while it is being sent.
+  const reply = payload.text || payload.choices.map((i) => question.options[i]).join(", ");
+  const picked = question.type === "single" && payload.choices ? chips.children[payload.choices[0]] : null;
+  picked?.classList.add("picked");
+  const waiting = [bubble("me", reply, "new"), bubble("bot", "", "typing")];
+  waiting[1].append(el("i"), el("i"), el("i"));
+  scrollDown();
   await run(() => api(`/api/session/${state.session_id}/answer`, {
     method: "POST",
     body: { question_id: question.id, follow_up: Boolean(question.follow_up), ...payload },
   }));
   waiting.forEach((node) => node.remove());
+  picked?.classList.remove("picked");
 }
 
 async function render(next) {
-  const moved = !state || state.history.length < next.history.length;
   if (state && next.error && state.question?.id === next.question?.id) {
     state = next;
     $("crisis").hidden = !next.crisis;
@@ -256,15 +256,6 @@ async function render(next) {
     bubble("bot", item.question);
     bubble("me", item.answer);
   });
-
-  if (moved && chat.lastElementChild?.classList.contains("me")) {
-    chat.lastElementChild.classList.add("new");
-    const typing = bubble("bot", "", "typing");
-    typing.append(el("i"), el("i"), el("i"));
-    scrollDown();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    typing.remove();
-  }
 
   if (state.resumed) bubble("bot", "Continuing from your last answer.", "new");
   if (state.question) renderQuestion(state.question);

@@ -14,7 +14,7 @@ import httpx
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "openai/gpt-4o-mini"
-TIMEOUT_SECONDS = 10
+TIMEOUT_SECONDS = 4
 
 # question id -> {detail the answer needs: what to ask if it is missing}
 REQUIRED_DETAILS = {
