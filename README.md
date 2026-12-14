@@ -12,7 +12,7 @@ python3 -m venv .venv
 ```
 
 - Patient chat: http://127.0.0.1:8000
-- Admin dashboard: http://127.0.0.1:8000/admin (user `admin`): counts, download one report, or all as a ZIP
+- Admin dashboard: http://127.0.0.1:8000/admin (user `admin`): counts, download one report or all as a ZIP, delete a report
 
 ## Deploy to nurse.metacare.one
 

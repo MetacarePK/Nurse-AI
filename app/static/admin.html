@@ -32,6 +32,10 @@
     .button { display: inline-block; padding: 11px 18px; border: 1.5px solid var(--accent); border-radius: 12px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
     .button.light { padding: 8px 14px; border-color: var(--line); background: #fff; color: var(--accent); }
     .button.light:hover { border-color: var(--accent); background: #ecf6f1; }
+    button.button { font-family: inherit; cursor: pointer; }
+    .button.danger { margin-left: 8px; color: #a8321f; }
+    .button.danger:hover { border-color: #a8321f; background: #fdf0ed; }
+    .button:disabled { cursor: default; opacity: .5; }
     .icon { width: 15px; height: 15px; margin-right: 7px; vertical-align: -2px; }
     .table { overflow-x: auto; margin-bottom: 40px; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -53,7 +57,8 @@
       td:nth-child(2)::before { content: "Born "; color: var(--muted); }
       td:nth-child(3)::before { content: "Completed "; color: var(--muted); }
       td:last-child { padding-top: 10px; text-align: left; }
-      td:last-child .button { display: block; text-align: center; }
+      td:last-child .button { display: block; width: 100%; text-align: center; }
+      td:last-child .button.danger { margin: 8px 0 0; }
     }
   </style>
 </head>
@@ -109,12 +114,32 @@
         link.className = "button light";
         link.href = `/api/admin/reports/${encodeURIComponent(r.file)}`;
         link.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>Download PDF';
-        row.insertCell().appendChild(link);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button light danger";
+        remove.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg>Delete';
+        remove.onclick = () => deleteReport(r, remove);
+        row.insertCell().append(link, remove);
         return row;
       }));
       $("all").hidden = reports.length === 0;
       $("empty").hidden = found.length > 0;
       $("empty").textContent = reports.length ? "No report matches your search." : "No reports yet. They appear here when a patient finishes.";
+    }
+
+    async function deleteReport(report, button) {
+      if (!confirm(`Delete the report for ${report.name}, born ${report.dob}?\n\nThis cannot be undone.`)) return;
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/admin/reports/${encodeURIComponent(report.file)}`, { method: "DELETE" });
+        // 404 means it is already gone, for example deleted from another screen.
+        if (!response.ok && response.status !== 404) throw new Error();
+      } catch {
+        button.disabled = false;
+        alert("The report could not be deleted. Please try again.");
+        return;
+      }
+      await load();
     }
 
     async function load() {

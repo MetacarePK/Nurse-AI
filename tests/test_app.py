@@ -190,6 +190,19 @@ def test_admin_downloads_one_report_or_all():
     assert client.get("/api/admin/reports/..%2Fmain.py", auth=ADMIN).status_code == 404
 
 
+def test_admin_deletes_only_the_chosen_report():
+    finish(start("Delete Me"), lowest)
+    finish(start("Keep Me"), lowest)
+    listed = client.get("/api/admin/reports", auth=ADMIN).json()
+    gone = next(r["file"] for r in listed if r["name"] == "Delete Me")
+    kept = next(r["file"] for r in listed if r["name"] == "Keep Me")
+    assert client.delete(f"/api/admin/reports/{gone}", auth=("admin", "wrong")).status_code == 401
+    assert client.delete(f"/api/admin/reports/{gone}", auth=ADMIN).status_code == 204
+    left = [r["file"] for r in client.get("/api/admin/reports", auth=ADMIN).json()]
+    assert gone not in left and kept in left
+    assert client.delete(f"/api/admin/reports/{gone}", auth=ADMIN).status_code == 404
+
+
 def test_same_name_and_dob_continue_where_they_left_off():
     state = start("Ali Hassan", "2004-06-12")
     for _ in range(5):

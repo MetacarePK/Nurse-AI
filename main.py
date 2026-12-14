@@ -339,6 +339,14 @@ def admin_download(filename: str):
     return FileResponse(REPORTS_DIR / filename, media_type="application/pdf", filename=filename)
 
 
+@app.delete("/api/admin/reports/{filename}", status_code=204, dependencies=[Depends(admin_guard)])
+def admin_delete(filename: str):
+    """Removes one finished report for good. The dashboard totals still count it as generated."""
+    if not any(r["file"] == filename for r in saved_reports()):
+        raise HTTPException(404, "Report not found.")
+    (REPORTS_DIR / filename).unlink(missing_ok=True)
+
+
 @app.get("/api/admin/reports.zip", dependencies=[Depends(admin_guard)])
 def admin_download_all():
     reports = saved_reports()
