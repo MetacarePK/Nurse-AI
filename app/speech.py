@@ -16,6 +16,7 @@ import wave
 from functools import lru_cache
 from pathlib import Path
 
+from app import audio as recordings
 from app.ai_check import REQUIRED_DETAILS
 from app.questions import MODULES, build_plan
 
@@ -150,9 +151,12 @@ class Mia:
 
     def transcribe(self, audio):
         """The words in a recording, or "" if there were none."""
+        samples = recordings.decode(audio)  # decoded here: faster-whisper's own decoder is version-sensitive
+        if len(samples) < 1600:  # under a tenth of a second
+            return ""
         with self._hearing:
             segments, _ = self._hearing_model().transcribe(
-                io.BytesIO(audio), language="en", beam_size=5, vad_filter=True,
+                samples, language="en", beam_size=5, vad_filter=True,
                 condition_on_previous_text=False)
             return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
 
