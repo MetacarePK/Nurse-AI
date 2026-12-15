@@ -169,7 +169,7 @@ function message(title, lines, hint = "", append = false) {
 }
 
 /* ---------- name and date of birth (required) ---------- */
-const GREETING = "Hello, I'm Nurse Mia. This takes about 10 to 20 minutes.";
+const GREETING = "Hello, I'm Nurse Mia.";
 const prettyDob = () => { const [y, m, d] = intake.dob.split("-"); return `${MONTHS[m - 1]} ${+d}, ${y}`; };
 
 /** The conversation so far, rebuilt for the current step: each answer stays on screen as a reply. */
