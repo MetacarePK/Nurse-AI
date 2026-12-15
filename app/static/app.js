@@ -432,12 +432,13 @@ async function render(next) {
   if (state.crisis && !before?.crisis) {
     lead.push("You're not alone. Please tell a staff member now. You can also call or text 9 8 8.");
   }
+  let recorded = "";
   if (moved && answeredAloud) {
-    const recorded = state.history[state.history.length - 1].answer.replace(/[.?!]+$/, "");
-    lead.push(recorded.length < 60 ? `Got it: ${recorded}.` : "Got it.");
+    lead.push("Okay.");  // the answer is shown on screen rather than read back each time
+    recorded = state.history[state.history.length - 1].answer;
   }
   answeredAloud = false;
-  if (state.question) renderQuestion(state.question, lead.join(" "));
+  if (state.question) renderQuestion(state.question, lead.join(" "), recorded);
   else renderDone(first);
 }
 
@@ -456,8 +457,9 @@ function columns(options) {
   return Math.min(options.length, longest <= 15 ? 4 : longest <= 27 ? (options.length === 4 ? 4 : 3) : 2);
 }
 
-function renderQuestion(q, lead) {
+function renderQuestion(q, lead, recorded) {
   if (interview) buildStage();
+  if (recorded) stage.heard.textContent = `Recorded: ${recorded}`;
   if (q.intro) bubble("bot", q.intro, "intro new");
   if (q.follow_up) {  // keep the first reply on screen above the follow-up
     bubble("bot", q.asked);

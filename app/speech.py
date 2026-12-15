@@ -12,7 +12,7 @@ import os
 import re
 import threading
 import time
-import wave
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,7 +30,7 @@ PHRASES = [
     "You're not alone.", "Please tell a staff member now.", "You can also call or text 9 8 8.",
     "Sorry, I didn't catch that.", "Please say just one number.", "Okay, please say it again.",
     "Is that right?", "Take your time.", "I'm listening.", "This is the first question.",
-    "Got it.", "You can choose more than one.", "Your responses have been submitted to your care team.",
+    "Okay.", "Got it.", "You can choose more than one.", "Your responses have been submitted to your care team.",
 ]
 
 
@@ -75,28 +75,42 @@ def _every_question():
 
 
 @lru_cache(maxsize=1)
-def known_sentences():
-    """Everything Mia can say that holds nothing about a patient."""
+def script_sentences():
+    """Everything Mia can say that holds nothing about a patient, in the order a visit reaches it."""
     lines = list(PHRASES) + [f"{name}." for name in MODULES]
     lines += [ask for details in REQUIRED_DETAILS.values() for ask in details.values()]
     for question in _every_question():
         labels = [option["label"] for option in question["options"]]
         lines += script({"text": question["text"], "type": question["type"], "options": labels})
-        lines += [f"Got it: {label}." for label in labels]
-    return frozenset(sentence for line in lines for sentence in sentences(line))
+    return tuple(dict.fromkeys(sentence for line in lines for sentence in sentences(line)))
+
+
+@lru_cache(maxsize=1)
+def known_sentences():
+    return frozenset(script_sentences())
 
 
 def _spoken_form(text):
     return re.sub(r"(\d)–(\d)", r"\1 to \2", text).replace("+", " or more")
 
 
-def _wav(samples, rate):
+def _compress(samples, rate):
+    """Speech as AAC in an mp4 file: a tenth of the size of WAV, which is what a phone network feels."""
+    import av
+    import numpy
+    pcm = numpy.clip(samples, -1, 1).astype("float32")
+    pcm = numpy.pad(pcm, (0, -len(pcm) % 1024))  # the encoder takes whole blocks
     buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as out:
-        out.setnchannels(1)
-        out.setsampwidth(2)
-        out.setframerate(rate)
-        out.writeframes((samples.clip(-1, 1) * 32767).astype("<i2").tobytes())
+    with av.open(buffer, "w", format="mp4") as out:
+        stream = out.add_stream("aac", rate=rate)
+        stream.layout = "mono"
+        stream.bit_rate = 64000
+        for start in range(0, len(pcm), 1024):
+            frame = av.AudioFrame.from_ndarray(pcm[None, start:start + 1024], format="fltp", layout="mono")
+            frame.sample_rate = rate
+            frame.pts = start
+            out.mux(stream.encode(frame))
+        out.mux(stream.encode(None))
     return buffer.getvalue()
 
 
@@ -109,10 +123,25 @@ class Mia:
         self._hearing = threading.Lock()
         self._kokoro = None
         self._whisper = None
+        self._patients = 0       # requests from patients being worked on now
+        self._last_patient = 0.0  # when the last one finished
+        self._count = threading.Lock()
 
     @staticmethod
     def _threads():
-        return int(os.getenv("VOICE_THREADS") or 2)
+        return int(os.getenv("VOICE_THREADS") or min(4, os.cpu_count() or 2))
+
+    @contextmanager
+    def _for_a_patient(self):
+        """While a patient is waiting, the background preparation stands aside."""
+        with self._count:
+            self._patients += 1
+        try:
+            yield
+        finally:
+            with self._count:
+                self._patients -= 1
+                self._last_patient = time.monotonic()
 
     def _voice_model(self):
         if self._kokoro is None:
@@ -131,43 +160,64 @@ class Mia:
                                          cpu_threads=self._threads())
         return self._whisper
 
-    def speak(self, text):
-        """`text` as WAV audio."""
-        keep = text in known_sentences()
+    def _make(self, text):
         speed = float(os.getenv("KOKORO_SPEED") or 1.0)
-        path = self.cache / (hashlib.sha256(f"{voice_name()}|{speed}|{text}".encode()).hexdigest() + ".wav")
-        if keep and path.exists():
-            return path.read_bytes()
         with self._speaking:
             samples, rate = self._voice_model().create(_spoken_form(text), voice=voice_name(),
                                                        speed=speed, lang="en-us")
-            audio = _wav(samples, rate)
-            if keep:
-                self.cache.mkdir(parents=True, exist_ok=True)
-                temporary = path.with_suffix(".tmp")
-                temporary.write_bytes(audio)
-                os.replace(temporary, path)
+        return _compress(samples, rate)
+
+    def speak(self, text, patient=True):
+        """`text` as audio (AAC in mp4). Script wording is made once and kept."""
+        keep = text in known_sentences()
+        speed = os.getenv("KOKORO_SPEED") or "1.0"
+        name = hashlib.sha256(f"aac|{voice_name()}|{speed}|{text}".encode()).hexdigest() + ".m4a"
+        path = self.cache / name
+        if keep and path.exists():
+            return path.read_bytes()
+        started = time.monotonic()
+        if patient:
+            with self._for_a_patient():
+                audio = self._make(text)
+            logging.info("Spoke %d characters in %.1fs (not prepared ahead)", len(text), time.monotonic() - started)
+        else:
+            audio = self._make(text)
+        if keep:
+            self.cache.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".tmp")
+            temporary.write_bytes(audio)
+            os.replace(temporary, path)
         return audio
 
-    def transcribe(self, audio):
+    def transcribe(self, recording):
         """The words in a recording, or "" if there were none."""
-        samples = recordings.decode(audio)  # decoded here: faster-whisper's own decoder is version-sensitive
+        started = time.monotonic()
+        samples = recordings.decode(recording)  # decoded here: faster-whisper's own decoder is version-sensitive
         if len(samples) < 1600:  # under a tenth of a second
             return ""
-        with self._hearing:
+        with self._for_a_patient(), self._hearing:
+            # Short replies need no second guesses: one candidate, and no retries at higher temperatures.
             segments, _ = self._hearing_model().transcribe(
-                samples, language="en", beam_size=5, vad_filter=True,
-                condition_on_previous_text=False)
-            return " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+                samples, language="en", beam_size=1, best_of=1, temperature=0.0, without_timestamps=True,
+                vad_filter=True, condition_on_previous_text=False)
+            words = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
+        logging.info("Heard %.1fs of audio in %.1fs", len(samples) / 16000, time.monotonic() - started)
+        return words
 
     def warm(self):
         """Make the script's speech ahead of time, so questions play without a wait."""
         try:
             with self._hearing:
                 self._hearing_model()
-            for sentence in sorted(known_sentences()):
-                self.speak(sentence)
-                time.sleep(0.2)  # lets a waiting patient go first
+            todo = [s for s in script_sentences() if not (self.cache / (
+                hashlib.sha256(f"aac|{voice_name()}|{os.getenv('KOKORO_SPEED') or '1.0'}|{s}".encode()).hexdigest()
+                + ".m4a")).exists()]
+            for done, sentence in enumerate(todo, start=1):
+                while self._patients or time.monotonic() - self._last_patient < 4:
+                    time.sleep(0.5)  # a patient is talking to Mia: wait
+                self.speak(sentence, patient=False)
+                if done % 25 == 0 or done == len(todo):
+                    logging.info("Mia's voice: %d of %d sentences prepared", done, len(todo))
             logging.info("Mia's voice is ready")
         except Exception:
             logging.exception("Could not prepare Mia's voice")

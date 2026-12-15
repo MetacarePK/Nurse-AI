@@ -18,6 +18,7 @@ def test_questions_carry_what_mia_says():
 
 def test_script_speech_is_known_and_patient_words_are_not():
     assert "Is that right?" in speech.known_sentences()
+    assert speech.script_sentences()[0] == "You're not alone."
     assert "Did you have it for more than 3 months?" not in speech.known_sentences()
     assert not any("Voice Patient" in sentence for sentence in speech.known_sentences())
 

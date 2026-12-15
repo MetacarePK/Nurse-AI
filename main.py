@@ -29,6 +29,7 @@ from app.stats import Stats
 ROOT = Path(__file__).parent
 STATIC = ROOT / "app" / "static"
 load_dotenv(ROOT / ".env")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
 CLINIC_NAME = os.getenv("CLINIC_NAME") or "Meta X Care"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or ""
@@ -317,7 +318,7 @@ def voice_status():
 @app.post("/api/session/{session_id}/speech")
 def speak_aloud(session_id: str, body: SpeechBody):
     require_voice(session_id)
-    return Response(mia.speak(body.text.strip()), media_type="audio/wav")
+    return Response(mia.speak(body.text.strip()), media_type="audio/mp4")
 
 
 @app.post("/api/session/{session_id}/listen")

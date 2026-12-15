@@ -164,7 +164,8 @@ const Voice = (() => {
           events.speech();
         }
         if (spokeAt) {
-          if (now - lastLoud > 1300 || now - spokeAt > 25000) end(true);
+          // a short reply ends after a short pause, a long one is given more time
+          if (now - lastLoud > (now - spokeAt < 2500 ? 800 : 1200) || now - spokeAt > 25000) end(true);
         } else if (now - startedAt > 9000) {
           recorder.ondataavailable = null;  // nothing was said: throw the silence away
           recorder.stop();
