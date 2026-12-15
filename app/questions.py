@@ -63,6 +63,16 @@ IADL_ITEMS = [
 ]
 
 
+def visit_kind(answers):
+    """"initial" or "subsequent" once the patient has said which; otherwise None. Shown in the header only."""
+    said = answers.get("visit_type", {}).get("values", [])
+    if said == ["Yes, this is my first"]:
+        return "initial"
+    if said == ["No, I've had one before"]:
+        return "subsequent"
+    return None
+
+
 def build_plan(patient, answers):
     plan = []
     age = patient["age"]

@@ -189,10 +189,11 @@ class Mia:
             os.replace(temporary, path)
         return audio
 
-    def transcribe(self, recording):
-        """The words in a recording, or "" if there were none."""
+    def transcribe(self, recording, raw=False):
+        """The words in a recording, or "" if there were none. `raw` means 16 kHz samples, not a file."""
         started = time.monotonic()
-        samples = recordings.decode(recording)  # decoded here: faster-whisper's own decoder is version-sensitive
+        # Decoded here: faster-whisper's own decoder is version-sensitive.
+        samples = recordings.pcm(recording) if raw else recordings.decode(recording)
         if len(samples) < 1600:  # under a tenth of a second
             return ""
         with self._for_a_patient(), self._hearing:

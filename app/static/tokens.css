@@ -1,0 +1,37 @@
+/* Design tokens shared by the patient interview and the staff page. */
+:root {
+  /* colour */
+  --teal: #087e8b;          /* primary actions, selected states */
+  --teal-strong: #066573;   /* hover, pressed, text on tint */
+  --teal-tint: #e8f4f5;     /* selected rows, patient replies */
+  --teal-line: #b9dde1;
+  --bg: #f7f9fa;
+  --surface: #ffffff;
+  --ink: #18252d;
+  --muted: #62717c;
+  --line: #e1e8ec;          /* dividers and resting card edges */
+  --line-strong: #b6c3cb;   /* chips, secondary buttons */
+  --control: #84949f;       /* input borders and option marks: 3:1 on white */
+  --ok: #2f7d5b;
+  --ok-tint: #e9f4ee;
+  --warn: #8a5a00;
+  --warn-tint: #fff5db;
+  --crit: #b3261e;
+  --crit-ink: #7a1712;
+  --crit-tint: #fdecea;
+  --crit-line: #f1c2be;
+
+  /* type scale (rem, so Large Print can scale everything at once) */
+  --fs-question: clamp(1.5rem, 1.25rem + 1vw, 1.75rem);  /* 24px phone, 28px desktop */
+  --fs-body: 1rem;          /* 16px: answers, buttons, inputs */
+  --fs-support: .9375rem;   /* 15px: past questions, hints */
+  --fs-label: .875rem;      /* 14px: labels, status */
+  --fs-small: .8125rem;     /* 13px: smallest text used */
+
+  --bubble-mia: #eef3f5;    /* Nurse Mia's messages */
+  --teal-ring: rgba(8, 126, 139, .18);
+
+  --radius: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(16, 40, 48, .06), 0 16px 48px rgba(16, 40, 48, .10);
+}

@@ -14,6 +14,16 @@ python3 -m venv .venv
 - Patient chat: http://127.0.0.1:8000
 - Admin dashboard: http://127.0.0.1:8000/admin (user `admin`): counts, download one report or all as a ZIP, delete a report
 
+## Tests
+
+```bash
+.venv/bin/python -m pytest            # API and PDF tests, plus the browser tests when Chromium is available
+.venv/bin/playwright install chromium # once, for the browser tests in tests/test_ui.py
+```
+
+`tests/test_ui.py` starts the app and walks the whole interview at phone, tablet and desktop sizes. To use a Chromium
+you already have, set `PLAYWRIGHT_CHROMIUM_PATH` to its executable.
+
 ## Deploy to nurse.metacare.one
 
 The server already runs Caddy in a container (`remiai-caddy-1`) on ports 80 and 443. This app joins that

@@ -34,7 +34,7 @@ def test_voice_is_refused_when_the_models_are_missing(monkeypatch):
 def test_speech_and_listening_need_a_visit(monkeypatch):
     monkeypatch.setattr(speech, "available", lambda: True)
     monkeypatch.setattr(main.mia, "speak", lambda text: b"RIFF")
-    monkeypatch.setattr(main.mia, "transcribe", lambda audio: "yes")
+    monkeypatch.setattr(main.mia, "transcribe", lambda audio, raw=False: "yes")
     session_id = start()["session_id"]
     assert client.post(f"/api/session/{session_id}/speech", json={"text": "Hello."}).content == b"RIFF"
     assert client.post(f"/api/session/{session_id}/listen", content=b"abc").json() == {"text": "yes"}

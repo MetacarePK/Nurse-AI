@@ -4,84 +4,55 @@
   <meta charset="utf-8">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <title>Nurse Mia · Annual Wellness Visit</title>
+  <meta name="theme-color" content="#ffffff">
+  <title>Annual Wellness Visit · Nurse Mia</title>
   <link rel="preload" href="/static/fonts/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/tokens.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <main class="tablet">
-    <div class="screen">
-      <aside class="rail">
-        <div class="brand">
-          Annual Wellness Visit
+  <div class="app">
+    <header class="top">
+      <div class="bar">
+        <button id="back" class="icon-btn" type="button" aria-label="Go back one question" title="Go back one question" hidden></button>
+        <div id="mark" class="who"></div>
+        <div class="id">
+          <h1>Nurse Mia <span id="visitLine" class="visit"></span></h1>
+          <p class="sub"><span id="progressLabel"></span><span id="sectionName"></span></p>
         </div>
-
-        <div class="nurse">
-          <svg class="avatar" viewBox="0 0 48 48" aria-hidden="true">
-            <circle cx="24" cy="24" r="24" fill="#d5ede1"/>
-            <path d="M9.5 43c1.2-8.6 7.2-12.2 14.500-12.2S37.300 34.400 38.500 43a24 24 0 0 1-29 0z" fill="#1f7a63"/>
-            <path d="m19.500 31.5 4.5 5 4.500-5z" fill="#fff"/>
-            <circle cx="24" cy="21.500" r="9.500" fill="#f2c4a2"/>
-            <path d="M14 22c-.5-8 3.5-12 10-12s10.500 4 10 12c-3-1-6-3-7.500-6-2.500 3.800-7 6-12.500 6z" fill="#3d2821"/>
-            <path d="M16 11.500h16l-2.200-6H18.200z" fill="#fff"/>
-            <path d="M23 6.500h2v1.800h1.800v2H25v1.800h-2v-1.800h-1.800v-2H23z" fill="#e5604d"/>
-            <circle class="eye" cx="20.500" cy="22.300" r="1.100" fill="#3d2821"/>
-            <circle class="eye" cx="27.500" cy="22.300" r="1.100" fill="#3d2821"/>
-            <path class="mouth" d="M20.500 25.500c2 1.800 5 1.800 7 0" stroke="#8a4b38" stroke-width="1.400" fill="none" stroke-linecap="round"/>
-            <ellipse class="mouth-open" cx="24" cy="26.400" rx="2.600" ry="2" fill="#8a4b38"/>
-          </svg>
-          <div>
-            <h1>Nurse Mia</h1>
-            <p>Your visit assistant</p>
-          </div>
-        </div>
-
-        <div id="patientCard" class="patient" hidden>
-          <strong id="patientName"></strong>
-          <span id="patientDob"></span>
-        </div>
-
-        <ol id="steps" class="steps" aria-label="Sections"></ol>
-
-        <p class="rail-note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          About 10–20 minutes
-        </p>
-      </aside>
-
-      <div class="main">
-        <header>
-          <div class="who">
-            <h2 id="title">Welcome</h2>
-            <p id="subtitle"></p>
-          </div>
-          <span id="progressLabel" class="percent" hidden></span>
-          <button id="voiceToggle" class="tool" type="button" aria-pressed="false" aria-label="Voice interview" title="Voice interview" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></button>
-          <button id="textSize" class="tool" type="button" aria-pressed="false" title="Larger text">A<b>A</b></button>
-        </header>
-        <div id="progress" class="progress" hidden><i id="bar"></i></div>
-
-        <div id="crisis" class="crisis" role="alert" hidden>
-          <strong>You're not alone. Please tell a staff member now.</strong>
-          <span>You can also call or text <a href="tel:988">988</a> (Suicide &amp; Crisis Lifeline), or call <a href="tel:911">911</a> if you are in immediate danger.</span>
-        </div>
-
-        <section id="chat" class="chat" aria-live="polite"></section>
-
-        <footer>
-          <div id="error" class="error" role="alert"></div>
-          <div id="chips" class="chips"></div>
-          <form id="composer" autocomplete="off" novalidate>
-            <button id="back" class="round ghost" type="button" title="Change my last answer" aria-label="Change my last answer" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
-            <div id="field" class="field"></div>
-            <button id="send" class="round" type="submit" aria-label="Send"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
-          </form>
-        </footer>
+        <button id="voiceToggle" class="icon-btn tinted" type="button" aria-pressed="false" aria-label="Answer by voice" hidden></button>
       </div>
+      <div id="meter" class="meter" role="progressbar" aria-label="Interview progress" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+    </header>
+
+    <div id="crisis" class="crisis" role="alert" hidden>
+      <span id="crisisIcon" aria-hidden="true"></span>
+      <p>
+        <strong>You are not alone. Please tell a staff member now.</strong>
+        You can also call or text <a href="tel:988">988</a> (Suicide &amp; Crisis Lifeline), or call <a href="tel:911">911</a> if you are in immediate danger.
+      </p>
     </div>
-  </main>
+
+    <main id="scroller" class="scroller" tabindex="-1" aria-label="Interview">
+      <div id="chat" class="thread"></div>
+    </main>
+
+    <footer id="panel" class="panel">
+      <div id="voice" class="voice-slot"></div>
+      <div id="chips" class="options"></div>
+      <form id="composer" autocomplete="off" novalidate>
+        <div class="composer-row">
+          <div id="field" class="field"></div>
+          <button id="send" class="send" type="submit">Continue</button>
+        </div>
+        <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+      </form>
+    </footer>
+  </div>
+
   <script src="/static/voice.js"></script>
+  <script src="/static/ui.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

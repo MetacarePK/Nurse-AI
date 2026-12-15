@@ -17,19 +17,19 @@ from .scoring import FOLLOW_UP, NOTE, URGENT, evaluate
 
 INK = colors.HexColor("#12263A")
 MUTED = colors.HexColor("#5B6B7C")
-TEAL = colors.HexColor("#0F766E")
-TEAL_SOFT = colors.HexColor("#E7F5F3")
+BLUE = colors.HexColor("#2B6CC4")
+BLUE_SOFT = colors.HexColor("#DAEBFF")
 LINE = colors.HexColor("#DCE5EC")
 STRIPE = colors.HexColor("#F7F9FB")
 RED = colors.HexColor("#B91C1C")
 RED_SOFT = colors.HexColor("#FDECEC")
 
-LEVEL_COLORS = {URGENT: RED, FOLLOW_UP: colors.HexColor("#B45309"), NOTE: TEAL}
+LEVEL_COLORS = {URGENT: RED, FOLLOW_UP: colors.HexColor("#B45309"), NOTE: BLUE}
 
 BODY = ParagraphStyle("body", fontName="Helvetica", fontSize=9, leading=12.5, textColor=INK)
 SMALL = ParagraphStyle("small", parent=BODY, fontSize=7.5, leading=10, textColor=MUTED)
 BOLD = ParagraphStyle("bold", parent=BODY, fontName="Helvetica-Bold")
-HEADING = ParagraphStyle("heading", parent=BOLD, fontSize=12.5, leading=16, textColor=TEAL, spaceBefore=12, spaceAfter=6)
+HEADING = ParagraphStyle("heading", parent=BOLD, fontSize=12.5, leading=16, textColor=BLUE, spaceBefore=12, spaceAfter=6)
 
 PAGE_WIDTH, PAGE_HEIGHT = letter
 MARGIN = 16 * mm
@@ -66,10 +66,10 @@ def table(rows, widths, extra=(), **kwargs):
 
 
 def data_table(header, rows, widths):
-    head_style = ParagraphStyle("head", parent=BOLD, fontSize=8, textColor=TEAL)
+    head_style = ParagraphStyle("head", parent=BOLD, fontSize=8, textColor=BLUE)
     body = [[p(h, head_style) for h in header]] + rows
     return table(body, widths, [
-        ("BACKGROUND", (0, 0), (-1, 0), TEAL_SOFT),
+        ("BACKGROUND", (0, 0), (-1, 0), BLUE_SOFT),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, STRIPE]),
         ("LINEBELOW", (0, 0), (-1, -1), 0.5, LINE),
     ], repeatRows=1)
@@ -118,7 +118,7 @@ def build_pdf(patient, answers, clinic_name):
 
     def first_page(c, _doc):
         c.saveState()
-        c.setFillColor(TEAL)
+        c.setFillColor(BLUE)
         c.rect(0, PAGE_HEIGHT - 33 * mm, PAGE_WIDTH, 33 * mm, stroke=0, fill=1)
         c.setFillColor(colors.white)
         c.setFont("Helvetica-Bold", 19)

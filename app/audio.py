@@ -29,3 +29,10 @@ def decode(recording):
     if not pieces:
         return numpy.zeros(0, dtype="float32")
     return numpy.concatenate(pieces).astype("float32") / 32768.0
+
+
+def pcm(recording):
+    """Raw 16-bit little-endian samples at 16 kHz, as the page sends them, as float samples."""
+    import numpy
+
+    return numpy.frombuffer(recording[: len(recording) // 2 * 2], dtype="<i2").astype("float32") / 32768.0

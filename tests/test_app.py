@@ -97,6 +97,19 @@ def test_high_risk_path_raises_every_branch_and_flags():
         assert expected in text, expected
 
 
+def test_state_says_which_visit_it_is_once_the_patient_has_said():
+    state = start("Visit Kind")
+    assert state["visit"] is None
+    state = reply(state, lambda q: {"choices": [0]})  # sex
+    assert state["visit"] is None
+    for choice, kind in ((0, "initial"), (1, "subsequent"), (2, None)):
+        state = main.state(state["session_id"], main.sessions[state["session_id"]])
+        answer = client.post(f"/api/session/{state['session_id']}/answer",
+                             json={"question_id": "visit_type", "choices": [choice]}).json()
+        assert answer["visit"] == kind
+        client.post(f"/api/session/{state['session_id']}/back")
+
+
 def test_back_removes_the_last_answer():
     state = start()
     first = state["question"]["id"]

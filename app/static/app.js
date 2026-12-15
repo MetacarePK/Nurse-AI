@@ -1,87 +1,133 @@
+/* The interview: talks to the API, decides what to show, and hands plain data to UI (ui.js).
+   Clinical logic (questions, branching, scoring, escalation flags) stays on the server. */
 const $ = (id) => document.getElementById(id);
-const chat = $("chat"), chips = $("chips"), field = $("field"), errorBox = $("error");
-const ARROW = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+const scroller = $("scroller"), chat = $("chat"), chips = $("chips"), field = $("field"), notice = $("notice"), composer = $("composer"), panel = $("panel");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
+const VISIT = { initial: "· First visit", subsequent: "· Follow-up visit" };
 
 let state = null;          // server state once the visit has started
 let intake = { step: "name", name: "", dob: "" };
-let selected = new Set();  // multi-select choices
 let busy = false;
 let readAloud = false;
-let submit = () => {};     // what the send button does for the current step
-let nextPatientTimer;      // returns to the welcome screen after the thank-you
+let submit = () => {};     // what Continue does for the current step
+let finishTimer;           // clears the finished screen if nobody presses Finish
+let restore = null;        // the answer removed by Back, offered again on the question
+let intakeShown = false;   // the thread still shows the name and birth date conversation
+let renderSeq = 0;         // a newer screen replaces one still waiting for Mia's "typing" pause
 
 /* voice interview */
 let interview = false;     // Mia speaks each question and listens for the answer
-let stage = null;          // the animated Mia, her status line and the words heard
+let stage = null;          // Mia's status line and the words heard
 let unconfirmed = "";      // a spoken written answer waiting for "yes"
-let answeredAloud = false; // so Mia can say back what she recorded
+let answeredAloud = false; // so the screen can show what was recorded
 let misses = 0;            // replies to this question that weren't understood
 let lastChoices = "";      // the choices last read out, so a repeated scale isn't read every time
 let silences = 0;          // quiet spells on this question
+let ack = null;            // "Okay." playing while the answer is saved
+let lastNotice = { text: "", kind: "" };
 
-/* ---------- small helpers ---------- */
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
+const el = UI.el;
+
+/* The thread follows the newest message, unless the patient has scrolled up to reread. */
+let pinned = true;
+scroller.addEventListener("scroll", () => {
+  pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+}, { passive: true });
+function scrollDown(smooth = false) {
+  pinned = true;
+  scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth && !calm.matches ? "smooth" : "auto" });
 }
-const bubble = (who, text, extra = "") => chat.appendChild(el("div", `msg ${who} ${extra}`, text));
-const scrollDown = () => { chat.scrollTop = chat.scrollHeight; };
+new ResizeObserver(() => { if (pinned) scroller.scrollTop = scroller.scrollHeight; }).observe(chat);
+new ResizeObserver(() => { if (pinned) scroller.scrollTop = scroller.scrollHeight; }).observe(scroller);
 
-const SECTIONS = ["About you", "Mood & wellbeing", "Lifestyle habits", "Daily activities", "Safety", "History & care team"];
+/** Messages already on screen do not animate again when the thread is rebuilt. */
+const still = () => [...chat.children].forEach((node) => { node.style.animation = "none"; });
+/** Only the newest question carries the id that focus and screen readers use. */
+function retire() {
+  const old = chat.querySelector("#question");
+  old?.removeAttribute("id");
+  old?.removeAttribute("tabindex");
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A centred panel for the welcome, confirm and thank-you screens. `parts` are built with el(). */
-function hero(...parts) {
-  const panel = chat.appendChild(el("div", "hero"));
-  panel.append(...parts);
-  chat.scrollTop = 0;
-  return panel;
+/* ---------- the shell ---------- */
+
+$("mark").appendChild(UI.presence());
+UI.withIcon($("voiceToggle"), "mic");
+UI.withIcon($("back"), "back");
+$("crisisIcon").appendChild(UI.icon("alert", "icon"));
+
+/** A message under the answers. The line is always there, so nothing moves when it fills. */
+function notify(text, kind = "error") {
+  lastNotice = { text, kind: text ? kind : "" };
+  notice.className = `notice ${text ? kind : ""}`.trim();
+  notice.replaceChildren();
+  if (!text) return;
+  if (kind === "error") notice.appendChild(UI.icon("alert", "icon"));
+  notice.appendChild(el("span", "", text));
 }
 
-/** The side rail: which sections are finished and which one is open. */
-function renderSteps(current) {
-  $("steps").replaceChildren(...SECTIONS.map((name, i) => {
-    const item = el("li", i < current ? "done" : i === current ? "current" : "", name);
-    if (i === current) item.setAttribute("aria-current", "step");
-    return item;
-  }));
+function setBusy(on) {
+  panel.setAttribute("aria-busy", on);
+  panel.querySelectorAll("button, input, select, textarea").forEach((control) => { control.disabled = on; });
 }
 
-function chip(label, onClick, className = "") {
-  const button = el("button", `chip ${className}`, label);
-  button.type = "button";
-  button.onclick = onClick;
-  chips.appendChild(button);
-  return button;
-}
-
-function textInput(placeholder, type = "text") {
-  const input = el("input");
-  input.type = type;
-  input.placeholder = placeholder;
-  input.setAttribute("aria-label", placeholder);
-  input.maxLength = 500;
-  if (type === "number") input.step = "any";
-  field.appendChild(input);
-  if (matchMedia("(pointer: fine)").matches) input.focus();
-  return input;
+/** Moves screen readers and keyboards to the new question, without scrolling the page. */
+function focusQuestion() {
+  const input = field.querySelector("input, textarea");
+  if (input && matchMedia("(pointer: fine)").matches) input.focus();
+  else chat.querySelector("#question")?.focus({ preventScroll: true });
 }
 
 function clearComposer() {
   chips.replaceChildren();
-  chips.className = "chips";
+  chips.className = "options";
   field.replaceChildren();
-  $("composer").classList.remove("stacked");
+  composer.classList.remove("stacked");
+  $("voice").replaceChildren();
   stage = null;
-  errorBox.textContent = "";
-  selected = new Set();
+  notify("");
   submit = () => {};
-  $("send").hidden = false;
-  document.querySelector("footer").hidden = false;
-  $("composer").hidden = false;
+  setSend("label");
+  $("send").disabled = false;  // it may have been disabled while Mia was typing
+  panel.classList.remove("waiting");
+  panel.setAttribute("aria-busy", "false");
+  panel.hidden = false;
+  composer.hidden = false;
+}
+
+/** Continue is a round send arrow beside a text box ("icon"), or a wide labelled button ("label"). */
+function setSend(mode, label = "Continue") {
+  const send = $("send");
+  send.hidden = false;
+  send.classList.toggle("wide", mode === "label");
+  if (mode === "icon") {
+    send.replaceChildren(UI.icon("send"));
+    send.setAttribute("aria-label", "Send answer");
+  } else {
+    send.textContent = label;
+    send.removeAttribute("aria-label");
+  }
+}
+
+/** Header and banners for a screen that is not a question. */
+function resetChrome() {
+  $("meter").hidden = $("crisis").hidden = $("back").hidden = true;
+  $("voiceToggle").hidden = true;
+  $("progressLabel").textContent = "Annual Wellness Visit";
+  $("sectionName").textContent = $("visitLine").textContent = "";
+  document.body.classList.remove("interview");
+}
+
+/** A button in the answers area (for screens with no question to answer). */
+function action(label, onClick, kind = "primary") {
+  const button = el("button", `btn ${kind}`, label);
+  button.type = "button";
+  button.onclick = onClick;
+  chips.appendChild(button);
+  return button;
 }
 
 /** Reads out text for patients who asked for audio assistance in the tap version. */
@@ -92,8 +138,6 @@ function speak(text) {
   else if (state && Voice.ready()) Voice.say(state.session_id, text).catch(() => {});
   else window.speechSynthesis?.speak(new SpeechSynthesisUtterance(text));
 }
-
-const miaFace = () => document.querySelector(".nurse .avatar").cloneNode(true);
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -111,108 +155,129 @@ async function api(path, options = {}) {
   return data;
 }
 
+/** Mia says something and offers buttons. With `append` it continues the conversation on screen. */
+function message(title, lines, hint = "", append = false) {
+  clearComposer();
+  if (append) { still(); retire(); }
+  else { chat.replaceChildren(); resetChrome(); intakeShown = false; }
+  const { root } = UI.ask(title, { lead: lines, hint, leadAfter: true });
+  chat.appendChild(root);
+  composer.hidden = true;
+  $("send").hidden = true;  // these screens have their own buttons
+  scrollDown(true);
+  return root;
+}
+
 /* ---------- name and date of birth (required) ---------- */
+const GREETING = "Hello, I'm Nurse Mia. This takes about 10 to 20 minutes.";
+const prettyDob = () => { const [y, m, d] = intake.dob.split("-"); return `${MONTHS[m - 1]} ${+d}, ${y}`; };
+
+/** The conversation so far, rebuilt for the current step: each answer stays on screen as a reply. */
 function showIntake() {
   clearComposer();
   chat.replaceChildren();
-  $("progress").hidden = $("progressLabel").hidden = $("patientCard").hidden = true;
-  $("crisis").hidden = $("back").hidden = $("voiceToggle").hidden = true;
-  document.body.classList.remove("interview");
-  $("title").textContent = "Welcome";
-  $("subtitle").textContent = "";
-  renderSteps(-1);
+  resetChrome();
+  intakeShown = true;
+  const first = intake.name.split(" ")[0];
+  const earlier = (...nodes) => { chat.append(...nodes); still(); };
 
   if (intake.step === "name") {
-    const facts = el("ul", "facts");
-    [["10–20", "minutes"], ["6", "short sections"], ["Tap", Voice.available() ? "or talk to answer" : "or type your answers"]].forEach(([big, small]) => {
-      const fact = facts.appendChild(el("li"));
-      fact.append(el("strong", "", big), el("span", "", small));
-    });
-    hero(miaFace(), el("h3", "", "Prepare for your visit"),
-      el("p", "", "Please answer a few questions so your care team can prepare."),
-      facts, el("p", "ask", "What is your full name?"));
-
-    const input = textInput("Full name");
-    input.maxLength = 80;
-    input.value = intake.name;
+    const { root } = UI.ask("What is your full name?", { lead: [GREETING] });
+    chat.appendChild(root);
+    setSend("icon");
+    const input = UI.textBox({ label: "Full name", placeholder: "Type your full name", kind: "line", value: intake.name, maxLength: 80 });
+    input.autocapitalize = "words";
+    input.spellcheck = false;
+    field.appendChild(input);
     submit = () => {
       let name = input.value.trim().replace(/\s+/g, " ");
       if (name === name.toLowerCase() || name === name.toUpperCase()) {
         name = name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (letter) => letter.toUpperCase());
       }
       if (name.length < 2 || !/\p{L}/u.test(name) || /\d/.test(name)) {
-        errorBox.textContent = "Please enter your full name using letters.";
+        input.setAttribute("aria-invalid", "true");
+        notify("Enter your full name using letters.");
+        input.focus();
         return;
       }
       intake = { ...intake, name, step: "dob" };
       showIntake();
     };
+    input.addEventListener("input", () => { input.removeAttribute("aria-invalid"); if (lastNotice.kind === "error") notify(""); });
+    enterToSend(input);
   } else if (intake.step === "dob") {
-    hero(miaFace(), el("h3", "", "Date of birth"), el("p", "ask", "What is your date of birth?"));
+    earlier(UI.say([GREETING, "What is your full name?"]).root, UI.reply(intake.name));
+    const { root } = UI.ask("What is your date of birth?", { lead: [`Nice to meet you, ${first}.`] });
+    chat.appendChild(root);
     showDobPicker();
   } else {
+    earlier(
+      UI.say([GREETING, "What is your full name?"]).root, UI.reply(intake.name),
+      UI.say([`Nice to meet you, ${first}.`, "What is your date of birth?"]).root, UI.reply(prettyDob()),
+    );
     showConfirm();
   }
-  speak(chat.querySelector(".hero").textContent);
+  focusQuestion();
+  scrollDown(true);
+  speak(chat.querySelector("#question")?.textContent);
+}
+
+/** Enter sends a written answer; Shift+Enter starts a new line. */
+function enterToSend(input) {
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      composer.requestSubmit();
+    }
+  });
 }
 
 function showDobPicker() {
-  $("composer").classList.add("stacked");  // on phones the button goes underneath
-  const select = (placeholder, entries) => {
-    const node = el("select");
-    node.setAttribute("aria-label", placeholder);
-    node.appendChild(new Option(placeholder, ""));
-    entries.forEach(([value, label]) => node.appendChild(new Option(label, value)));
-    field.appendChild(node);
-    return node;
-  };
+  composer.classList.add("stacked");
+  setSend("label");
   const pad = (n) => String(n).padStart(2, "0");
   const thisYear = new Date().getFullYear();
-  const month = select("Month", MONTHS.map((m, i) => [pad(i + 1), m]));
-  const day = select("Day", Array.from({ length: 31 }, (_, i) => [pad(i + 1), i + 1]));
-  const year = select("Year", Array.from({ length: 121 }, (_, i) => [thisYear - i, thisYear - i]));
-  if (intake.dob) [year.value, month.value, day.value] = intake.dob.split("-");
+  const month = UI.select("Month", MONTHS.map((m, i) => [pad(i + 1), m]));
+  const day = UI.select("Day", Array.from({ length: 31 }, (_, i) => [pad(i + 1), i + 1]));
+  const year = UI.textBox({ label: "Year", placeholder: "Year", kind: "number", maxLength: 4 });
+  year.inputMode = "numeric";
+  field.append(month, day, year);
+  if (intake.dob) {
+    const [y, m, d] = intake.dob.split("-");
+    [year.value, month.value, day.value] = [y, m, d];
+  }
+  enterToSend(year);
 
   submit = () => {
-    if (!day.value || !month.value || !year.value) {
-      errorBox.textContent = "Please choose the month, day and year of your birth.";
-      return;
-    }
+    const bad = (text, control) => { notify(text); control.focus(); };
+    if (!month.value) return bad("Choose the month you were born.", month);
+    if (!day.value) return bad("Choose the day you were born.", day);
+    if (!/^\d{4}$/.test(year.value.trim())) return bad("Enter your birth year, for example 1950.", year);
     const date = new Date(+year.value, month.value - 1, +day.value);
-    if (date.getDate() !== +day.value || date > new Date()) {
-      errorBox.textContent = "That date doesn't look right. Please check it.";
-      return;
+    if (date.getDate() !== +day.value || date > new Date() || +year.value < thisYear - 120) {
+      return bad("That date doesn't look right. Please check it.", day);
     }
-    intake = { ...intake, dob: `${year.value}-${month.value}-${day.value}`, step: "confirm" };
+    intake = { ...intake, dob: `${year.value.trim()}-${month.value}-${day.value}`, step: "confirm" };
     showIntake();
   };
 }
 
 function showConfirm() {
-  const [y, m, d] = intake.dob.split("-");
-  const record = el("dl", "record");
-  [["Full name", intake.name], ["Date of birth", `${MONTHS[m - 1]} ${+d}, ${y}`]].forEach(([label, value]) => {
-    const row = record.appendChild(el("div"));
-    row.append(el("dt", "", label), el("dd", "", value));
-  });
-  const aloud = Voice.available();
-  hero(el("h3", "", "Confirm your details"),
-    el("p", "", aloud ? "Check your details, then choose how to answer." : "Please check your details before you begin."),
-    record);
-  $("composer").hidden = true;
-  chips.classList.add("actions");
+  const first = intake.name.split(" ")[0];
+  const { root } = UI.ask("Please check your details.", { lead: [`Thank you, ${first}.`] });
+  root.querySelector(".stack").appendChild(UI.detailsCard([["Name", intake.name], ["Date of birth", prettyDob()]]));
+  chat.appendChild(root);
+  composer.hidden = true;
+  $("send").hidden = true;  // these buttons are the answers
   const edit = () => { intake.step = "name"; showIntake(); };
-  if (aloud) {
-    chat.querySelector(".hero").appendChild(el("p", "fine",
-      "In a voice interview Mia asks each question and listens to your answer. Recordings are not saved."));
-    chips.classList.add("modes");
-    chip("Tap answers", () => begin(false, createVisit));
-    chip("Voice interview", () => begin(true, createVisit), "primary");
-    chip("Edit details", edit, "quiet");
+  if (Voice.available()) {
+    chips.classList.add("pair");
+    action("Tap to answer", () => begin(false, createVisit));
+    action("Speak to answer", () => begin(true, createVisit), "ghost");
   } else {
-    chip("Edit details", edit);
-    chip("Confirm and start", () => begin(false, createVisit), "primary");
+    action("Start interview", () => begin(false, createVisit));
   }
+  action("Edit details", edit, "quiet");
 }
 
 const createVisit = () => run(() => api("/api/session", { method: "POST", body: { name: intake.name, dob: intake.dob } }));
@@ -229,52 +294,40 @@ async function begin(aloud, open) {
 
 async function allowMicrophone(open) {
   const permission = Voice.enable();
-  clearComposer();
-  chat.replaceChildren();
-  document.querySelector("footer").hidden = true;
-  hero(miaFace(), el("h3", "", "Allow your microphone"),
-    el("p", "", "Your browser may ask for permission. Choose Allow so Mia can hear your answers."));
+  message("Allow your microphone", ["Choose Allow when your browser asks."], "", true);
   try {
     await permission;
     return true;
   } catch {
-    clearComposer();
-    chat.replaceChildren();
-    $("composer").hidden = true;
-    hero(miaFace(), el("h3", "", "The microphone is off"),
-      el("p", "", "Allow the microphone for this site in your browser settings, then try again."));
-    chips.classList.add("actions", "modes");
-    chip("Tap answers", () => begin(false, open));
-    chip("Try again", () => begin(true, open), "primary");
+    message("The microphone is off", ["Allow it in your browser settings, then try again."], "", true);
+    chips.classList.add("pair");
+    action("Try again", () => begin(true, open));
+    action("Tap to answer", () => begin(false, open), "ghost");
     return false;
   }
 }
 
 /** After a reload, browsers need one tap before they will play sound again. */
 function showContinue(visit) {
-  clearComposer();
-  chat.replaceChildren();
-  $("composer").hidden = true;
-  hero(miaFace(), el("h3", "", "Welcome back"), el("p", "", "Your interview is saved where you left it."));
-  chips.classList.add("actions", "modes");
+  message("Welcome back", []);
+  chips.classList.add("pair");
   const open = () => render(visit);
-  chip("Tap answers", () => begin(false, open));
-  chip("Continue interview", () => begin(true, open), "primary");
+  action("Speak to answer", () => begin(true, open));
+  action("Tap to answer", () => begin(false, open), "ghost");
 }
 
 /* ---------- voice interview ---------- */
-function setPhase(phase, message = "") {
+function setPhase(phase, text = "") {
   if (!stage) return;
-  stage.root.className = `stage ${phase}`;
+  stage.root.className = `voice ${phase}`;
   stage.root.style.removeProperty("--level");
-  stage.status.textContent = message;
+  stage.status.textContent = text;
 }
 const showLevel = (level) => stage?.root.style.setProperty("--level", level.toFixed(2));
 
 function buildStage() {
-  const root = chat.appendChild(el("div", "stage"));
-  root.appendChild(el("div", "face")).appendChild(miaFace());
-  stage = { root, status: root.appendChild(el("p", "stage-status")), heard: root.appendChild(el("p", "stage-heard")) };
+  stage = UI.voiceStage();
+  $("voice").replaceChildren(stage.root);
 }
 
 /** What Mia says for a question. Choices are read when they change, or on request. */
@@ -284,10 +337,22 @@ function questionSpeech(q, again) {
   return [q.say, choices].filter(Boolean).join(" ");
 }
 
+/** "Okay." starts at once, while the answer is still being saved. */
+function acknowledge() {
+  answeredAloud = true;
+  ack = Voice.say(state.session_id, "Okay.", showLevel).catch(() => false);
+}
+
 /** Mia says something, then listens. */
 async function mia(text) {
   setPhase("speaking", "Mia is speaking…");
+  Voice.prefetch(state.session_id, text);  // fetched while "Okay." is still playing
   try {
+    if (ack) {
+      const waiting = ack;
+      ack = null;
+      await waiting;
+    }
     if (!(await Voice.say(state.session_id, text, showLevel))) return;  // interrupted
   } catch {
     // The question is on screen, so carry on and listen.
@@ -306,6 +371,7 @@ async function listen() {
       speech: () => setPhase("listening", "I'm hearing you…"),
       quiet: () => { silences += 1; if (silences === 2) mia("Take your time. I'm listening."); },
       thinking: () => setPhase("thinking", "One moment…"),
+      guess: state.question.type !== "text",  // names and medicines pause too often to guess early
     });
   } catch {
     if (!Voice.micOn()) return setPhase("idle", "The microphone stopped. Please reload the page.");
@@ -327,13 +393,13 @@ function heard(words) {
     return mia(questionSpeech(state.question, true));
   }
   if (state.question.type !== "text") {
-    answeredAloud = true;
+    acknowledge();
     return send({ text: words, spoken: true });
   }
   // Written answers are read back first: names and medicines are easy to mishear.
-  const input = field.querySelector("input");
+  const input = field.querySelector("input, textarea");
   if (unconfirmed && /^(yes|yeah|yep|correct|right|that's right|that is right|yes it is|yes that's right|send)$/.test(said)) {
-    answeredAloud = true;
+    acknowledge();
     return send({ text: input.value.trim() || unconfirmed });
   }
   if (unconfirmed && /^(no|nope|wrong|try again|that's wrong)$/.test(said)) {
@@ -341,206 +407,259 @@ function heard(words) {
     return mia("Okay, please say it again.");
   }
   unconfirmed = input.value = words.slice(0, 500);
+  input.dispatchEvent(new Event("input"));
   mia(`I heard: ${unconfirmed.replace(/[.?!]+$/, "")}. Is that right?`);
 }
 
-/* ---------- questions ---------- */
-async function run(request) {
+/* ---------- sending answers ---------- */
+async function run(request, label = "") {
   if (busy) return;
   busy = true;
-  errorBox.textContent = "";
-  document.querySelectorAll("footer button").forEach((b) => (b.disabled = true));
+  notify(label, "info");
+  setBusy(true);
   let next = null;
   try {
     next = await request();
   } catch (error) {
-    if (error.status === 404 && state) { reset(); errorBox.textContent = error.message; }
+    if (error.status === 404 && state) { reset(); notify(error.message); }
     else if (error.status === 409 && state) next = await api(`/api/session/${state.session_id}`);
-    else errorBox.textContent = error.message || "Connection problem. Please try again.";
+    else notify(error.message || "Connection problem. Please try again.");
   }
   busy = false;
-  document.querySelectorAll("footer button").forEach((b) => (b.disabled = false));
+  setBusy(false);
   if (next) await render(next);
 }
 
-async function send(payload) {
+async function send(payload, row = null) {
   if (busy) return;
   const question = state.question;
-  // Show the answer at once, so a tap never seems ignored while it is being sent.
-  const reply = payload.text || payload.choices.map((i) => question.options[i]).join(", ");
-  const picked = question.type === "single" && payload.choices ? chips.children[payload.choices[0]] : null;
-  picked?.classList.add("picked");
-  const waiting = [bubble("me", reply, "new"), bubble("bot", "", "typing")];
-  waiting[1].append(el("i"), el("i"), el("i"));
-  scrollDown();
+  // Mark the chosen row at once, so a tap never seems ignored while it is being saved.
+  row?.classList.add("loading");
+  row?.setAttribute("aria-pressed", "true");
   await run(() => api(`/api/session/${state.session_id}/answer`, {
     method: "POST",
     body: { question_id: question.id, follow_up: Boolean(question.follow_up), ...payload },
-  }));
-  waiting.forEach((node) => node.remove());
-  picked?.classList.remove("picked");
+  }), "Saving…");
+  row?.classList.remove("loading");
+  row?.setAttribute("aria-pressed", "false");
   // Still on the same question with a message: the spoken reply wasn't understood.
-  if (interview && payload.spoken && state?.question?.id === question.id && errorBox.textContent) {
+  if (interview && payload.spoken && state?.question?.id === question.id && lastNotice.kind === "error") {
     answeredAloud = false;
     misses += 1;
-    if (misses <= 2) mia(`${errorBox.textContent} ${question.say_choices}`);
+    if (misses <= 2) mia(`${lastNotice.text} ${question.say_choices}`);
     else listen();  // keep listening without repeating ourselves
   }
 }
+
+/* ---------- showing the visit ---------- */
+/** Mia's "typing" pause before a question. None for the voice interview or reduced motion. */
+const typingTime = (text) => (interview || calm.matches ? 0 : Math.min(400 + text.length * 5, 800));
 
 async function render(next) {
   if (state && next.error && state.question?.id === next.question?.id) {
     state = next;
     $("crisis").hidden = !next.crisis;
-    errorBox.textContent = next.error;
+    notify(next.error);
     return;
   }
+  const seq = ++renderSeq;
   const before = state;
   const moved = Boolean(before) && next.history.length > before.history.length;
+  const q = next.question;
+  // The first reply stays above its follow-up; the same question is asked again with more to say.
+  const followUp = Boolean(before?.question) && !moved && q?.follow_up && !before.question.follow_up && q.id === before.question.id;
+  const fromIntake = !before && intakeShown && next.history.length === 0;
+  const advance = Boolean(q) && ((moved && next.history.length === before.history.length + 1) || followUp || fromIntake);
+  const earlier = restore && next.history.length < restore.count ? restore.answer : null;
+  restore = null;
   state = next;
   sessionStorage.setItem("visit", state.session_id);
-  if (interview) Voice.stop();
+  if (interview && !ack) Voice.stop();  // an "Okay." still playing is left to finish
   unconfirmed = "";
   misses = 0;
   silences = 0;
   if (state.large_text) setLargeText(true);
   if (state.read_aloud) setReadAloud(true);
 
-  clearComposer();
-  chat.replaceChildren();
   const first = state.patient.name.split(" ")[0];
-  $("subtitle").textContent = `${state.patient.name} · born ${state.patient.dob}`;
-  $("patientName").textContent = state.patient.name;
-  $("patientDob").textContent = `Born ${state.patient.dob}`;
-  $("patientCard").hidden = false;
   $("crisis").hidden = !state.crisis;
-  $("back").hidden = state.history.length === 0 && !state.question?.follow_up;
+  $("back").hidden = state.history.length === 0 && !q?.follow_up;
+  $("visitLine").textContent = VISIT[state.visit] || "";
   renderProgress();
-  $("voiceToggle").hidden = !(Voice.available() && state.question);
+  $("voiceToggle").hidden = !(Voice.available() && q);
   $("voiceToggle").setAttribute("aria-pressed", interview);
-  document.body.classList.toggle("interview", interview && Boolean(state.question));
+  $("voiceToggle").setAttribute("aria-label", interview ? "Voice answers are on. Switch to tapping" : "Answer by voice");
+  document.body.classList.toggle("interview", interview && Boolean(q));
 
-  state.history.forEach((item) => {
-    if (item.intro) bubble("bot", item.intro, "intro");
-    bubble("bot", item.question);
-    bubble("me", item.answer);
-  });
-
-  if (state.resumed) bubble("bot", "Continuing from your last answer.", "new");
-  // Said before the next question: the safety message first, then what was just recorded.
-  const lead = [];
+  // Said before the next question: the safety message first.
+  const spoken = [];
   if (state.crisis && !before?.crisis) {
-    lead.push("You're not alone. Please tell a staff member now. You can also call or text 9 8 8.");
+    spoken.push("You're not alone. Please tell a staff member now. You can also call or text 9 8 8.");
   }
   let recorded = "";
-  if (moved && answeredAloud) {
-    lead.push("Okay.");  // the answer is shown on screen rather than read back each time
-    recorded = state.history[state.history.length - 1].answer;
-  }
+  if (moved && answeredAloud) recorded = state.history[state.history.length - 1].answer;  // shown, not read back
   answeredAloud = false;
-  if (state.question) renderQuestion(state.question, lead.join(" "), recorded);
-  else renderDone(first);
+
+  if (!q) {
+    clearComposer();
+    intakeShown = false;
+    return renderDone(first);
+  }
+
+  if (advance) {
+    // The conversation carries on: their reply, then Mia "types", then her question.
+    panel.classList.add("waiting");  // the old answers stay until the new ones are ready
+    setBusy(true);
+    retire();
+    still();
+    if (followUp) chat.appendChild(UI.reply(q.said));
+    else if (moved) {
+      let said = next.history[next.history.length - 1].answer;
+      if (before.question?.follow_up) said = said.slice(before.question.said.length + 2);  // "first reply; this reply"
+      chat.appendChild(UI.reply(said));
+    }
+    if (q.intro && !followUp) chat.appendChild(UI.sectionMark(q.intro));
+    const dots = chat.appendChild(UI.typing());
+    scrollDown(true);
+    await pause(typingTime(q.text));
+    dots.remove();
+    if (seq !== renderSeq) return;  // something newer took over while Mia was typing
+    clearComposer();
+    renderQuestion(q, spoken.join(" "), recorded, earlier);
+  } else {
+    clearComposer();
+    intakeShown = false;
+    chat.replaceChildren();
+    next.history.forEach((turn) => {
+      if (turn.intro) chat.appendChild(UI.sectionMark(turn.intro));
+      chat.appendChild(UI.turn(turn.question, turn.answer));
+    });
+    if (q.intro) chat.appendChild(UI.sectionMark(q.intro));
+    if (q.follow_up) chat.appendChild(UI.turn(q.asked, q.said));  // the first reply stays above the follow-up
+    still();  // only the new question animates
+    renderQuestion(q, spoken.join(" "), recorded, earlier);
+  }
+  intakeShown = false;
 }
 
 function renderProgress() {
-  const current = state.question ? state.question.module : state.modules.length;
-  $("progress").hidden = $("progressLabel").hidden = false;
-  $("bar").style.width = `${state.progress}%`;
-  $("progressLabel").textContent = `${state.progress}% complete`;
-  $("title").textContent = state.question ? state.modules[current] : "All done";
-  renderSteps(current);
+  const total = state.modules.length;
+  const current = state.question ? state.question.module : total;
+  const label = state.question ? `Section ${current + 1} of ${total}` : "Complete";
+  const bar = $("meter");
+  bar.firstElementChild.style.setProperty("--p", `${state.progress}%`);
+  bar.setAttribute("aria-valuenow", state.progress);
+  bar.setAttribute("aria-valuetext", `${label}${state.question ? `, ${state.modules[current]}` : ""}`);
+  bar.hidden = false;
+  $("progressLabel").textContent = label;
+  $("sectionName").textContent = state.question ? ` · ${state.modules[current]}` : "";
 }
 
-/** Short answers sit side by side; long ones get two wide columns. */
-function columns(options) {
-  const longest = Math.max(...options.map((label) => label.length));
-  return Math.min(options.length, longest <= 15 ? 4 : longest <= 27 ? (options.length === 4 ? 4 : 3) : 2);
+/** The previous answer as option positions, so Back can offer it again. */
+function matchPrevious(q, answer) {
+  if (q.type === "single") { const i = q.options.indexOf(answer); return i < 0 ? [] : [i]; }
+  const found = [];
+  let rest = answer;
+  q.options.forEach((label, i) => {  // answers are stored in option order, joined by ", "
+    if (rest === label || rest.startsWith(`${label}, `)) { found.push(i); rest = rest.slice(label.length + 2); }
+  });
+  return found;
 }
 
-function renderQuestion(q, lead, recorded) {
-  if (interview) buildStage();
-  if (recorded) stage.heard.textContent = `Recorded: ${recorded}`;
-  if (q.intro) bubble("bot", q.intro, "intro new");
-  if (q.follow_up) {  // keep the first reply on screen above the follow-up
-    bubble("bot", q.asked);
-    bubble("me", q.said);
+/** Mia's question goes on the thread; the ways to answer it go in the tray below. */
+function renderQuestion(q, spoken, recorded, earlier) {
+  if (interview) {
+    buildStage();
+    if (recorded) stage.heard.textContent = `Recorded: ${recorded}`;
   }
-  const message = bubble("bot", q.text, "current new");
+  const { root } = UI.ask(q.text, {
+    lead: state.resumed ? ["Welcome back."] : [],
+    hint: q.type === "multi" ? q.hint : "",
+  });
+  chat.appendChild(root);
   if (!interview) speak([q.say, q.say_choices].filter(Boolean).join(" "));
 
   if (q.type === "single" || q.type === "multi") {
-    $("send").hidden = true;  // choices are tapped (or spoken): no typing box
-    chips.classList.add("tiles");
-    chips.style.setProperty("--cols", columns(q.options));
-    chips.classList.toggle("two", q.options.length === 2);  // phones: only Yes / No sit side by side
-    const buttons = q.options.map((label, i) => chip(label, () => {
-      if (q.type === "single") return send({ choices: [i] });
-      // Multi-select: the "none" option clears the others, and vice versa.
-      if (selected.has(i)) selected.delete(i);
-      else {
-        if (i === q.exclusive) selected.clear();
-        else selected.delete(q.exclusive);
-        selected.add(i);
-      }
-      buttons.forEach((b, n) => b.setAttribute("aria-pressed", selected.has(n)));
-      next.disabled = selected.size === 0;
-    }));
-    let next;
-    if (q.type === "multi") {
-      buttons.forEach((b) => b.setAttribute("aria-pressed", "false"));
-      next = chip("Continue", () => send({ choices: [...selected] }), "primary");
-      next.insertAdjacentHTML("beforeend", ARROW);
-      next.disabled = true;
-      message.appendChild(el("div", "hint", q.hint));
-    }
-    submit = () => { if (selected.size) send({ choices: [...selected] }); };
-  } else {
-    const input = textInput(q.placeholder, q.type === "number" ? "number" : "text");
-    q.suggestions.forEach((suggestion) => chip(suggestion, () => {
-      // Numbers are one tap. Text suggestions fill the box so more can be added.
-      if (q.type === "number") return send({ text: suggestion });
-      const current = input.value.trim();
-      input.value = current ? `${current}, ${suggestion}` : suggestion;
-      input.focus();
-    }));
+    setSend("label");
+    $("send").hidden = q.type === "single";  // a tap answers a single choice
+    const list = UI.choices({
+      options: q.options,
+      multi: q.type === "multi",
+      exclusive: q.exclusive,
+      previous: earlier ? matchPrevious(q, earlier) : [],
+      onSingle: (i, row) => send({ choices: [i] }, row),
+      onChange: () => { if (lastNotice.kind === "error") notify(""); },
+    });
+    chips.appendChild(list.root);
     submit = () => {
-      if (input.value.trim()) send({ text: input.value });
-      else errorBox.textContent = "Please type an answer, or tap a suggestion.";
+      const chosen = list.values();
+      if (chosen.length) send({ choices: chosen });
+      else notify("Choose at least one answer to continue.");
+    };
+  } else {
+    const number = q.type === "number";
+    setSend("icon");
+    const input = UI.textBox({
+      placeholder: q.placeholder, kind: number ? "number" : "text", value: earlier || "",
+    });
+    field.appendChild(input);
+    if (q.suggestions.length) {
+      chips.appendChild(UI.suggestions(q.suggestions, (suggestion) => {
+        // Numbers are one tap. Text suggestions fill the box so more can be added.
+        if (number) return send({ text: suggestion });
+        const current = input.value.trim();
+        input.value = current ? `${current}, ${suggestion}` : suggestion;
+        input.dispatchEvent(new Event("input"));
+        input.focus();
+      }));
+    }
+    input.addEventListener("input", () => { input.removeAttribute("aria-invalid"); if (lastNotice.kind === "error") notify(""); });
+    enterToSend(input);
+    submit = () => {
+      const value = input.value.trim();
+      if (!value) {
+        input.setAttribute("aria-invalid", "true");
+        notify(number ? "Enter a number to continue." : "Type an answer, or choose one of the suggestions.");
+        input.focus();
+      } else if (number && !/^\d*\.?\d+$/.test(value)) {
+        input.setAttribute("aria-invalid", "true");
+        notify("Enter just a number, for example 2.");
+        input.focus();
+      } else send({ text: value });
     };
   }
-  if (interview) {
-    mia([lead, questionSpeech(q)].filter(Boolean).join(" "));
-  }
-  scrollDown();
-  requestAnimationFrame(scrollDown);
+  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "));
+  scrollDown(true);
+  requestAnimationFrame(() => { scrollDown(true); focusQuestion(); });
 }
 
 function renderDone(first) {
-  document.querySelector("footer").hidden = true;
+  panel.hidden = true;
   chat.replaceChildren();  // the finished answers are not left on screen
-  const panel = hero(el("h3", "", `Thank you, ${first}.`), el("p", "", "Your responses have been submitted to your care team."));
-  panel.insertAdjacentHTML("afterbegin", '<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg>');
+  const { root, heading } = UI.completion({ first, onFinish: reset });
+  chat.appendChild(root);
+  scrollDown();
+  heading.focus({ preventScroll: true });
   Voice.releaseMic();  // nothing more to hear
+  ack = null;
   const safety = state.crisis ? "You're not alone. Please tell a staff member now. " : "";
-  if (interview) Voice.say(state.session_id, safety + panel.textContent).catch(() => {});
-  else speak(panel.textContent);
-  // The next patient must not see this visit. A refresh now starts fresh, and so does waiting,
-  // except when crisis numbers are showing: those stay on screen.
+  const closing = `Thank you, ${first}. Your answers have been sent to your care team.`;
+  if (interview) Voice.say(state.session_id, safety + closing).catch(() => {});
+  else speak(closing);
+  // The next patient must not see this visit. A refresh now starts fresh, and so does Finish.
+  // The screen also clears itself after a long while, except when crisis numbers are showing.
   sessionStorage.removeItem("visit");
-  if (!state.crisis) nextPatientTimer = setTimeout(reset, 30000);
+  if (!state.crisis) finishTimer = setTimeout(reset, 5 * 60 * 1000);
 }
-
-// Phones have no side rail, so Mia appears in the header (shown by the phone styles).
-const headerFace = document.querySelector(".nurse .avatar").cloneNode(true);
-headerFace.classList.add("header-face");
-document.querySelector("header").prepend(headerFace);
 
 /* ---------- phone keyboards ---------- */
 // iOS does not shrink the page when the keyboard opens, so size the app to the visible area.
 if (window.visualViewport) {
   const fit = () => {
     if (visualViewport.scale > 1.05) return;  // the patient is pinch-zooming
-    document.documentElement.style.setProperty("--app-height", `${visualViewport.height}px`);
+    const root = document.documentElement;
+    root.style.setProperty("--app-height", `${visualViewport.height}px`);
+    root.classList.toggle("keyboard-open", window.innerHeight - visualViewport.height > 150);
     window.scrollTo(0, 0);
     scrollDown();
   };
@@ -550,31 +669,41 @@ if (window.visualViewport) {
 
 /* ---------- controls ---------- */
 function setLargeText(on) {
-  document.body.classList.toggle("large", on);
-  $("textSize").setAttribute("aria-pressed", on);
+  document.documentElement.classList.toggle("large", on);
 }
 function setReadAloud(on) {
   readAloud = on;
   if (!on) speak("");
 }
 
-function reset() {
-  clearTimeout(nextPatientTimer);
+function endLocalVisit() {
+  clearTimeout(finishTimer);
   Voice.release();
+  ack = null;
   sessionStorage.removeItem("voice");
-  interview = false;
-  if (state) api(`/api/session/${state.session_id}`, { method: "DELETE" }).catch(() => {});
   sessionStorage.removeItem("visit");
+  interview = false;
+  restore = null;
   state = null;
   intake = { step: "name", name: "", dob: "" };
   setLargeText(false);
   setReadAloud(false);
+}
+
+/** Starts again for the next patient and forgets this visit on the server. */
+function reset() {
+  if (state) api(`/api/session/${state.session_id}`, { method: "DELETE" }).catch(() => {});
+  endLocalVisit();
   showIntake();
 }
 
-$("composer").onsubmit = (event) => { event.preventDefault(); if (!busy) submit(); };
+composer.onsubmit = (event) => { event.preventDefault(); if (!busy) submit(); };
 $("back").onclick = () => {
+  if (busy) return;
   Voice.stop();
+  // Back removes the last answer; keep it so it can be offered again. A pending follow-up changes nothing stored.
+  const last = state.history[state.history.length - 1];
+  restore = state.question?.follow_up || !last ? null : { answer: last.answer, count: state.history.length };
   run(() => api(`/api/session/${state.session_id}/back`, { method: "POST" }));
 };
 $("voiceToggle").onclick = async () => {
@@ -584,13 +713,14 @@ $("voiceToggle").onclick = async () => {
     Voice.release();
   } else {
     try { await Voice.enable(); }
-    catch { errorBox.textContent = "The microphone is off. Allow it in your browser settings."; return; }
+    catch { notify("The microphone is off. Allow it in your browser settings."); return; }
     interview = true;
   }
   sessionStorage.setItem("voice", interview ? "1" : "");
   lastChoices = "";
   render({ ...state, error: null });
 };
+
 // Tapping or typing takes over from the microphone.
 const takeOver = () => {
   if (!interview || !stage) return;

@@ -23,7 +23,7 @@ from app import ai_check, speech, voice
 from app.answers import AnswerError, mentions_crisis, parse_answer
 from app.drafts import Drafts
 from app.pdf_report import build_pdf, pretty_date, report_filename
-from app.questions import MODULES, build_plan, next_question
+from app.questions import MODULES, build_plan, next_question, visit_kind
 from app.stats import Stats
 
 ROOT = Path(__file__).parent
@@ -167,6 +167,7 @@ def state(session_id, session):
         "history": history,
         "question": current,
         "modules": MODULES,
+        "visit": visit_kind(answers),
         "progress": progress,
         "crisis": patient["crisis_text"] or answers.get("q2_2_9", {}).get("score", 0) >= 1,
         "large_text": "Large Print" in assistance,
@@ -330,7 +331,8 @@ async def hear_reply(session_id: str, request: Request):
         audio += chunk
         if len(audio) > MAX_RECORDING:
             raise HTTPException(413, "That recording is too long.")
-    return {"text": await run_in_threadpool(mia.transcribe, bytes(audio)) if audio else ""}
+    raw = request.headers.get("content-type", "").startswith("audio/pcm")
+    return {"text": await run_in_threadpool(mia.transcribe, bytes(audio), raw) if audio else ""}
 
 
 basic = HTTPBasic(auto_error=False)
