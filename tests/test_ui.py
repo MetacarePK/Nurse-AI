@@ -201,7 +201,6 @@ def test_progress_and_visit_context(open_page):
     assert page.get_attribute("#meter", "role") == "progressbar"
     pick(page, "Female")
     pick(page, "No, I've had one before")
-    assert "Follow-up visit" in page.evaluate("document.querySelector('#visitLine').textContent")
     pick_many(page, "No")
     pick(page, "Good")
     assert "Section 2 of 6" in page.inner_text("#progressLabel")

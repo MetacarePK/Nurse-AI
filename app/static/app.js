@@ -5,7 +5,6 @@ const scroller = $("scroller"), chat = $("chat"), chips = $("chips"), field = $(
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
   "August", "September", "October", "November", "December"];
-const VISIT = { initial: "· First visit", subsequent: "· Follow-up visit" };
 
 let state = null;          // server state once the visit has started
 let intake = { step: "name", name: "", dob: "" };
@@ -117,7 +116,7 @@ function resetChrome() {
   $("meter").hidden = $("crisis").hidden = $("back").hidden = true;
   $("voiceToggle").hidden = true;
   $("progressLabel").textContent = "Annual Wellness Visit";
-  $("sectionName").textContent = $("visitLine").textContent = "";
+  $("sectionName").textContent = "";
   document.body.classList.remove("interview");
 }
 
@@ -484,7 +483,6 @@ async function render(next) {
   const first = state.patient.name.split(" ")[0];
   $("crisis").hidden = !state.crisis;
   $("back").hidden = state.history.length === 0 && !q?.follow_up;
-  $("visitLine").textContent = VISIT[state.visit] || "";
   renderProgress();
   $("voiceToggle").hidden = !(Voice.available() && q);
   $("voiceToggle").setAttribute("aria-pressed", interview);

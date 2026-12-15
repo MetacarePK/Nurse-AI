@@ -9,7 +9,7 @@ const UI = (() => {
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     checkCircle: '<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/>',
     send: '<path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/>',
-    cross: '<path d="M12 6v12"/><path d="M6 12h12"/>',
+    nurse: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M6.8 9.4V8.6C6.8 5.5 9 3.2 12 3.2s5.2 2.3 5.2 5.4v.8zM11.5 4.7h1v.8h.8v1h-.8v.8h-1v-.8h-.8v-1h.8z"/><circle cx="12" cy="13" r="3"/><path d="M4.5 21.5c0-3 3-4.6 7.5-4.6s7.5 1.6 7.5 4.6z"/></g>',
   };
 
   function el(tag, className, text) {
@@ -42,10 +42,10 @@ const UI = (() => {
 
   /* ---------- the conversation ---------- */
 
-  /** Nurse Mia's mark: a teal disc with a medical cross. The voice interview animates its ring. */
+  /** Nurse Mia's mark: a teal disc with a nurse (cap with a cross, face, collar). The voice interview animates its ring. */
   function avatar(size = "") {
     const node = el("span", `avatar ${size}`.trim());
-    node.appendChild(icon("cross", "avatar-icon"));
+    node.appendChild(icon("nurse", "avatar-icon"));
     return node;
   }
 
