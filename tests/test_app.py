@@ -195,12 +195,50 @@ def test_admin_downloads_one_report_or_all():
     state, _ = finish(start("Zara Sheikh", "1955-07-09"), lowest)
     name = saved(state).name
     listed = client.get("/api/admin/reports", auth=ADMIN).json()
-    assert listed[0]["file"] == name and listed[0]["name"] == "Zara Sheikh" and listed[0]["dob"] == "9 July 1955"
+    assert listed[0]["file"] == name and listed[0]["name"] == "Zara Sheikh" and listed[0]["dob"] == "July 9, 1955"
     one = client.get(f"/api/admin/reports/{name}", auth=ADMIN)
     assert one.status_code == 200 and one.content == saved(state).read_bytes()
     everything = client.get("/api/admin/reports.zip", auth=ADMIN)
-    assert sorted(zipfile.ZipFile(io.BytesIO(everything.content)).namelist()) == sorted(r["file"] for r in listed)
+    stems = [r["file"].removesuffix(".pdf") for r in listed]
+    assert sorted(zipfile.ZipFile(io.BytesIO(everything.content)).namelist()) == sorted(
+        f"{stem}{suffix}" for stem in stems for suffix in (".pdf", ".txt"))
     assert client.get("/api/admin/reports/..%2Fmain.py", auth=ADMIN).status_code == 404
+
+
+def test_report_has_a_plain_text_copy_to_paste():
+    state, _ = finish(start("Paste Me", "1956-03-02"), highest)
+    name = saved(state).name
+    url = f"/api/admin/reports/{name}/text"
+    assert client.get(url).status_code == 401
+    response = client.get(url, auth=ADMIN)
+    assert response.headers["content-type"].startswith("text/plain")
+    text = response.text
+    for expected in ("Patient name: Paste Me", "- URGENT: Self-harm thoughts reported.", "SCREENING SCORES",
+                     "- Q1.2 General health: Poor", "DAILY ACTIVITIES"):
+        assert expected in text, expected
+    assert not set("–—’“”\t") & set(text)
+
+    saved(state).with_suffix(".txt").unlink()  # a report saved before text copies existed
+    assert client.get(url, auth=ADMIN).status_code == 404
+    listed = client.get("/api/admin/reports", auth=ADMIN).json()
+    assert next(r for r in listed if r["file"] == name)["text"] is False
+
+
+def test_pdf_has_no_clinic_name_notes_signature_or_urgent_banner():
+    state, _ = finish(start(), highest)
+    text = " ".join(pdf_text(state).split())
+    for gone in ("Meta X Care", "Clinician notes", "Clinician signature", "needs immediate clinical follow-up"):
+        assert gone not in text, gone
+
+
+def test_only_the_nurse_files_may_be_kept_by_the_browser():
+    for path in ("/static/mia/idle.mp4", "/static/mia/poster.jpg"):
+        response = client.get(path)
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-cache", path
+    # Safari only plays a video that can be fetched in pieces.
+    assert client.get("/static/mia/idle.mp4", headers={"Range": "bytes=0-99"}).status_code == 206
+    for path in ("/", "/static/app.js", "/api/voice"):
+        assert client.get(path).headers["cache-control"] == "no-store", path
 
 
 def test_admin_deletes_only_the_chosen_report():
@@ -211,6 +249,7 @@ def test_admin_deletes_only_the_chosen_report():
     kept = next(r["file"] for r in listed if r["name"] == "Keep Me")
     assert client.delete(f"/api/admin/reports/{gone}", auth=("admin", "wrong")).status_code == 401
     assert client.delete(f"/api/admin/reports/{gone}", auth=ADMIN).status_code == 204
+    assert not (main.REPORTS_DIR / gone).with_suffix(".txt").exists()
     left = [r["file"] for r in client.get("/api/admin/reports", auth=ADMIN).json()]
     assert gone not in left and kept in left
     assert client.delete(f"/api/admin/reports/{gone}", auth=ADMIN).status_code == 404
@@ -250,32 +289,31 @@ def test_finished_and_expired_visits_are_not_continued():
     assert not (main.drafts.folder / f"{fresh['session_id']}.json").exists()
 
 
-PROXY = {"id": "q1_1_proxy_name", "text": "What is their name and relationship to you?", "suggestions": []}
+FAMILY = {"id": "q6_2_detail", "text": "Who was affected, and by what?", "suggestions": []}
 
 
-def at_caregiver_name():
-    state = start("Care Giver", "1950-05-05")
-    picks = {"q1_1": {"choices": [4]}, "q1_1_proxy": {"choices": [1]}}
-    while state["question"]["id"] != "q1_1_proxy_name":
-        state = reply(state, lambda q: picks.get(q["id"], lowest(q)))
+def at_family_history():
+    state = start("Family History", "1950-05-05")
+    while state["question"]["id"] != "q6_2_detail":
+        state = reply(state, lambda q: {"choices": [1]} if q["id"] == "q6_2" else lowest(q))
     return state
 
 
 def test_incomplete_answer_gets_one_follow_up(monkeypatch):
-    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What is their relationship to you?"])
-    state = reply(at_caregiver_name(), lambda q: {"text": "sara"})
+    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What condition did they have?"])
+    state = reply(at_family_history(), lambda q: {"text": "my dad"})
     question = state["question"]
-    assert question["id"] == "q1_1_proxy_name" and question["follow_up"] and question["said"] == "sara"
-    assert question["text"] == "What is their relationship to you?"
+    assert question["id"] == "q6_2_detail" and question["follow_up"] and question["said"] == "my dad"
+    assert question["text"] == "What condition did they have?"
 
-    state = reply(state, lambda q: {"text": "daughter", "follow_up": True})
-    assert state["history"][-1]["answer"] == "sara; daughter"
-    assert state["question"]["id"] != "q1_1_proxy_name"
+    state = reply(state, lambda q: {"text": "diabetes", "follow_up": True})
+    assert state["history"][-1]["answer"] == "my dad; diabetes"
+    assert state["question"]["id"] != "q6_2_detail"
 
 
 def test_undo_during_a_follow_up_asks_the_question_again(monkeypatch):
-    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What is their relationship to you?"])
-    state = reply(at_caregiver_name(), lambda q: {"text": "sara"})
+    monkeypatch.setattr(main.ai_check, "follow_ups", lambda question, text: ["What condition did they have?"])
+    state = reply(at_family_history(), lambda q: {"text": "my dad"})
     answered = len(state["history"])
     state = client.post(f"/api/session/{state['session_id']}/back").json()
     assert not state["question"].get("follow_up") and len(state["history"]) == answered
@@ -283,21 +321,21 @@ def test_undo_during_a_follow_up_asks_the_question_again(monkeypatch):
 
 def test_ai_check_is_off_without_a_key_and_never_blocks(monkeypatch):
     calls = []
-    monkeypatch.setattr(main.ai_check, "_ask_model", lambda *args: calls.append(args) or ["relationship"])
+    monkeypatch.setattr(main.ai_check, "_ask_model", lambda *args: calls.append(args) or ["condition"])
     monkeypatch.delenv("AI_CHECKS")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    assert main.ai_check.follow_ups(PROXY, "sara") == [] and not calls
+    assert main.ai_check.follow_ups(FAMILY, "my dad") == [] and not calls
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
-    assert main.ai_check.follow_ups(PROXY, "sara") == ["What is their relationship to you?"]
-    assert calls[0] == ("What is their name and relationship to you?",
-                        main.ai_check.REQUIRED_DETAILS["q1_1_proxy_name"], "sara")
+    assert main.ai_check.follow_ups(FAMILY, "my dad") == ["What condition did they have?"]
+    assert calls[0] == ("Who was affected, and by what?",
+                        main.ai_check.REQUIRED_DETAILS["q6_2_detail"], "my dad")
 
     def broken(*args):
         raise TimeoutError
 
     monkeypatch.setattr(main.ai_check, "_ask_model", broken)
-    assert main.ai_check.follow_ups(PROXY, "sara") == []
+    assert main.ai_check.follow_ups(FAMILY, "my dad") == []
 
 
 def test_request_sent_to_openrouter(monkeypatch):
@@ -307,7 +345,7 @@ def test_request_sent_to_openrouter(monkeypatch):
 
     def fake_post(url, json, headers, timeout):
         seen.update(url=url, body=json, headers=headers)
-        content = '{"missing": ["relationship"]}'
+        content = '{"missing": ["condition"]}'
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}]},
                               request=httpx.Request("POST", url))
 
@@ -316,9 +354,9 @@ def test_request_sent_to_openrouter(monkeypatch):
     monkeypatch.delenv("AI_MODEL", raising=False)
     monkeypatch.setenv("OPENROUTER_API_KEY", "test")
 
-    assert main.ai_check.follow_ups(PROXY, "sara") == ["What is their relationship to you?"]
+    assert main.ai_check.follow_ups(FAMILY, "my dad") == ["What condition did they have?"]
     assert seen["url"] == "https://openrouter.ai/api/v1/chat/completions"
     assert seen["body"]["model"] == "openai/gpt-4o-mini"
     assert seen["body"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
     assert seen["headers"]["Authorization"] == "Bearer test"
-    assert "Care Giver" not in str(seen["body"])
+    assert "Family History" not in str(seen["body"])

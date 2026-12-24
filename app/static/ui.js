@@ -4,7 +4,6 @@ const UI = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const PATHS = {
     back: '<path d="m15 18-6-6 6-6"/>',
-    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><path d="M12 16.2h.01"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     checkCircle: '<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/>',

@@ -64,7 +64,7 @@ def browser():
 def open_page(browser, site):
     contexts = []
 
-    def make(width=390, height=844, motion=False):
+    def make(width=390, height=844, motion=False, start=True):
         # Reduced motion skips Mia's "typing" pause, which keeps the long interviews quick.
         context = browser.new_context(viewport={"width": width, "height": height},
                                       has_touch=width < 700, is_mobile=width < 700,
@@ -76,6 +76,9 @@ def open_page(browser, site):
         page.on("console", lambda message: page.problems.append(message.text) if message.type == "error" else None)
         page.goto(site)
         page.wait_for_selector("#question")
+        if start:
+            page.get_by_role("button", name="Start", exact=True).click()
+            page.wait_for_selector("#field input")
         return page
 
     yield make
@@ -152,6 +155,12 @@ def finish(page):
     return answered
 
 
+def walk_to(page, words):
+    """Answers with the first option until the question containing `words` is open."""
+    while words not in question(page):
+        answer_anything(page)
+
+
 def no_overflow(page):
     return page.evaluate("""() => {
         const width = document.documentElement.clientWidth;
@@ -190,6 +199,7 @@ def test_full_interview_at_every_size(open_page, width, height):
     assert page.locator(".done").is_visible()
     assert "Thank you, Sam." in page.inner_text(".done")
     assert page.locator("#panel").is_hidden()  # nothing left to answer
+    assert page.locator("#back").is_hidden()  # and no way back into the answers
     assert not page.problems, page.problems
 
 
@@ -201,7 +211,6 @@ def test_progress_and_visit_context(open_page):
     assert page.get_attribute("#meter", "role") == "progressbar"
     pick(page, "Female")
     pick(page, "No, I've had one before")
-    pick_many(page, "No")
     pick(page, "Good")
     assert "Section 2 of 6" in page.inner_text("#progressLabel")
     assert int(page.get_attribute("#meter", "aria-valuenow")) > 0
@@ -212,7 +221,6 @@ def test_phq9_is_asked_only_after_a_positive_phq2(open_page):
     sign_in(negative, "Negative Screen")
     for label in ("Female", "Yes, this is my first"):
         pick(negative, label)
-    pick_many(negative, "No")
     pick(negative, "Good")
     pick(negative, "Not at all")
     pick(negative, "Not at all")
@@ -222,7 +230,6 @@ def test_phq9_is_asked_only_after_a_positive_phq2(open_page):
     sign_in(positive, "Positive Screen")
     for label in ("Female", "Yes, this is my first"):
         pick(positive, label)
-    pick_many(positive, "No")
     pick(positive, "Good")
     pick(positive, "More than half the days")
     pick(positive, "More than half the days")
@@ -232,17 +239,15 @@ def test_phq9_is_asked_only_after_a_positive_phq2(open_page):
 def test_back_offers_the_earlier_answer_again(open_page):
     page = open_page()
     sign_in(page)
-    pick(page, "Female")
-    pick(page, "No, I've had one before")
-    pick_many(page, "Interpreter", "Large Print")
+    walk_to(page, "safety gaps")
+    pick_many(page, "No working smoke", "Loose rugs")
     page.click("#back")
     page.wait_for_selector(".choice.multi")
     checked = page.locator(".choice.multi input:checked")
     assert checked.count() == 2  # restored, and not sent again
-    assert "Before we start" in question(page)
+    assert "safety gaps" in question(page)
     page.click("#back")
     page.wait_for_selector(".choice.was")
-    assert "No, I've had one before" in page.locator(".choice.was").inner_text()
     assert page.locator(".choice[aria-pressed=true]").count() == 0  # offered, never auto-sent
 
 
@@ -273,7 +278,6 @@ def test_positive_self_harm_item_keeps_the_crisis_notice_on_screen(open_page):
     sign_in(page, "Crisis Check")
     for label in ("Female", "Yes, this is my first"):
         pick(page, label)
-    pick_many(page, "No")
     pick(page, "Good")
     pick(page, "Nearly every day")
     pick(page, "Nearly every day")
@@ -292,12 +296,12 @@ def test_positive_self_harm_item_keeps_the_crisis_notice_on_screen(open_page):
 def test_only_the_controls_that_are_needed_are_on_screen(open_page):
     page = open_page()
     visible = lambda: page.evaluate("[...document.querySelectorAll('button, a')].filter((n) => n.offsetParent).map((n) => n.id || n.textContent.trim())")
-    assert visible() == ["send"]  # the name step: just Continue
+    assert visible() == ["viewToggle", "send"]  # the name step: Chat and Continue
     sign_in(page)
     assert visible().count("back") == 0  # nothing to go back to yet
     pick(page, "Female")
     options = page.locator(".choice").all_inner_texts()
-    assert sorted(visible()) == sorted(["back", *options])  # Back and the answers: no Exit, Review or Continue
+    assert sorted(visible()) == sorted(["back", "viewToggle", *options])  # no Exit, Review or Continue
 
 
 def test_reload_continues_where_the_patient_was(open_page):
@@ -313,14 +317,13 @@ def test_reload_continues_where_the_patient_was(open_page):
 def test_typed_answer_and_number_validation(open_page):
     page = open_page()
     sign_in(page, "Typed Answers")
-    for label in ("Female", "No, I've had one before"):
-        pick(page, label)
-    pick_many(page, "Interpreter")
-    assert "language" in question(page)
-    page.fill("#field textarea", "Urdu")
+    walk_to(page, "physical pain")
+    pick(page, "Moderate")
+    assert "Where is the pain" in question(page)
+    page.fill("#field textarea", "Left wrist")
     page.keyboard.press("Enter")  # Enter sends; the answer is on screen next
-    next_question(page, "Which language would you like an interpreter for?")
-    assert "Urdu" in page.locator(".me .bubble").last.inner_text()
+    next_question(page, "Where is the pain located?")
+    assert "Left wrist" in page.locator(".me .bubble").last.inner_text()
 
 
 @pytest.mark.parametrize("width,height", [(390, 844), (360, 800)])
@@ -338,20 +341,46 @@ def test_text_box_and_question_stay_visible_with_a_keyboard_open(open_page, widt
     assert not page.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth")
 
 
-def test_large_print_scales_the_whole_interview(open_page):
+def test_nurse_is_on_screen_and_makes_way_on_a_short_screen(open_page):
     page = open_page()
-    sign_in(page)
+    page.wait_for_selector(".nurse.ready", timeout=20000)
+    assert page.locator(".nurse canvas").is_visible()
+    assert page.locator(".nurse span").inner_text() == "Mia · Virtual Assistant"
+    assert page.evaluate("Object.keys(window.Avatar).includes('speaking') && window.Avatar.speaking() === null")
+    if page.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E')"):
+        page.wait_for_function("!document.querySelector('.nurse video').paused", timeout=10000)
+    page.set_viewport_size({"width": 390, "height": 420})  # what is left above a phone keyboard
+    assert page.locator("#avatar").is_hidden()
+    assert not page.problems, page.problems
+
+
+def test_it_opens_on_a_start_button(open_page):
+    page = open_page(start=False)
+    assert page.get_by_role("button", name="Start", exact=True).is_visible()
+    assert page.locator("#viewToggle").inner_text() == "Chat"
+    assert page.locator("#field input").count() == 0
+
+
+def test_video_shows_only_the_current_question_and_chat_shows_it_all(open_page):
+    page = open_page()
+    sign_in(page, "Two Views")
     pick(page, "Female")
-    pick(page, "Yes, this is my first")
-    small = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#question')).fontSize)")
-    pick_many(page, "Large Print")
-    big = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#question')).fontSize)")
-    assert big > small * 1.1
-    assert not no_overflow(page)["wide"]
+    assert page.locator("#question").is_visible()
+    assert page.locator("#chat .msg.me:visible").count() == 0  # only what Mia is asking now
+    page.click("#viewToggle")
+    assert page.locator("#viewToggle").inner_text() == "Video"
+    assert page.locator("#avatar").is_hidden()
+    assert page.locator("#chat .msg.me").last.is_visible()  # the answers so far
+    pick(page, "No, I've had one before")
+    page.click("#viewToggle")
+    assert page.locator("#chat .msg.me:visible").count() == 0
+    assert "would you say your health" in question(page)  # nothing was lost
+    assert not page.problems, page.problems
 
 
 def test_the_whole_conversation_stays_on_screen_as_a_chat(open_page):
     page = open_page()
+    page.click("#viewToggle")
     sign_in(page, "Chat Layout")
     pick(page, "Female")
     pick(page, "No, I've had one before")
@@ -372,6 +401,7 @@ def test_the_whole_conversation_stays_on_screen_as_a_chat(open_page):
 
 def test_mia_types_before_each_question(open_page):
     page = open_page(motion=True)
+    page.click("#viewToggle")  # in the video view the question is simply asked
     sign_in(page, "Typing Dots")
     before = question(page)
     page.locator(".choice").first.click()

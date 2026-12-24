@@ -18,11 +18,6 @@ TIMEOUT_SECONDS = 4
 
 # question id -> {detail the answer needs: what to ask if it is missing}
 REQUIRED_DETAILS = {
-    "q1_1_language": {"language": "Which language do you need?"},
-    "q1_1_proxy_name": {
-        "name": "What is their name?",
-        "relationship": "What is their relationship to you?",
-    },
     "q2_6_where": {"body_location": "Which part of your body hurts?"},
     "q3_1_perday": {"amount": "About how many cigarettes or uses per day?"},
     "q3_4_detail": {

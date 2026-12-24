@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 import main
@@ -40,3 +44,12 @@ def test_speech_and_listening_need_a_visit(monkeypatch):
     assert client.post(f"/api/session/{session_id}/listen", content=b"abc").json() == {"text": "yes"}
     assert client.post("/api/session/unknown/speech", json={"text": "Hello."}).status_code == 404
     assert client.post("/api/session/unknown/listen", content=b"abc").status_code == 404
+
+
+def test_every_line_mia_can_say_has_a_clip():
+    clips = Path(__file__).resolve().parent.parent / "app" / "static" / "mia" / "clips"
+    if not (clips / "index.json").exists():
+        pytest.skip("Mia's clips are not installed")
+    index = json.loads((clips / "index.json").read_text())
+    missing = [line for line in speech.script_sentences() if not (clips / index.get(line, "-")).is_file()]
+    assert not missing, f"these lines need new clips: {missing[:5]}"

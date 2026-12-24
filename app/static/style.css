@@ -4,7 +4,6 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-html.large { font-size: 118.75%; }  /* Large Print: everything is in rem, so it all grows together */
 
 body {
   min-height: 100vh;
@@ -54,12 +53,8 @@ button:disabled { cursor: default; }
   transition: background-color .15s;
 }
 .icon-btn .icon { width: 22px; height: 22px; }
-.icon-btn.tinted { color: var(--teal-strong); background: var(--teal-tint); }
-.icon-btn.tinted[aria-pressed="true"] { background: var(--teal); color: #fff; }
 @media (hover: hover) {
   .icon-btn:hover { background: var(--bg); }
-  .icon-btn.tinted:hover { background: var(--teal-line); }
-  .icon-btn.tinted[aria-pressed="true"]:hover { background: var(--teal-strong); }
 }
 
 .avatar {
@@ -83,6 +78,51 @@ button:disabled { cursor: default; }
 .crisis .icon { margin-top: 1px; color: var(--crit); }
 .crisis strong { display: block; }
 .crisis a { color: inherit; font-weight: 700; }
+
+/* ---------- the nurse (avatar.js) ---------- */
+.nurse {
+  position: relative; flex: none; height: clamp(190px, 36dvh, 340px); overflow: hidden;
+  border-bottom: 1px solid var(--line); background: #fff;
+}
+.nurse canvas {
+  display: block; height: 100%; max-width: 100%; aspect-ratio: 3 / 4; object-fit: cover; margin: 0 auto;
+  filter: brightness(1.035);  /* lifts her off-white backdrop to the box's white, so the picture has no edge */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+.nurse video { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.nurse span {
+  position: absolute; right: 8px; bottom: 6px; padding: 2px 8px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); font-size: 12px; color: #33474d;
+}
+
+/* ---------- the two views ---------- */
+.view-btn {
+  flex: none; min-width: 72px; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--teal); border-radius: 999px;
+  background: var(--surface); color: var(--teal-strong); font-size: var(--fs-support); font-weight: 700;
+}
+@media (hover: hover) { .view-btn:hover { background: var(--teal-tint); } }
+
+/* Video: Mia fills the screen, with only what she is asking now under her. */
+.app[data-view="video"] .nurse { flex: 1 1 0; height: auto; min-height: 130px; border-bottom: 0; }
+.app[data-view="video"] .scroller { flex: 0 1 auto; max-height: 42%; }
+.app[data-view="video"] .scroller:has(.done) { max-height: 65%; }
+.app[data-view="video"] .thread { padding: 8px 0; }
+.app[data-view="video"] .thread > :not(:has(#question)) { display: none; }
+.app[data-view="video"] .msg.mia { align-self: center; justify-content: center; padding: 0; margin: 0; }
+.app[data-view="video"] .msg.mia > .avatar { display: none; }
+.app[data-view="video"] .stack { align-items: center; text-align: center; }
+.app[data-view="video"] .options { max-height: min(30dvh, 300px); }
+.app[data-view="chat"] .nurse { display: none; }
+
+/* No room for her: the question gets the space. */
+.keyboard-open .app[data-view] .nurse { display: none; }
+.keyboard-open .app[data-view="video"] .scroller,
+.app[data-view="video"] .nurse[hidden] ~ .scroller { flex: 1 1 auto; max-height: none; }
+@media (max-height: 620px) {
+  .app[data-view] .nurse { display: none; }
+  .app[data-view="video"] .scroller { flex: 1 1 auto; max-height: none; }
+}
 
 /* ---------- the conversation ---------- */
 .scroller {

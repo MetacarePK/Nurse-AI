@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <div class="app">
+  <div class="app" data-view="video">
     <header class="top">
       <div class="bar">
         <button id="back" class="icon-btn" type="button" aria-label="Go back one question" title="Go back one question" hidden></button>
@@ -21,7 +21,7 @@
           <h1>Nurse Mia</h1>
           <p class="sub"><span id="progressLabel"></span><span id="sectionName"></span></p>
         </div>
-        <button id="voiceToggle" class="icon-btn tinted" type="button" aria-pressed="false" aria-label="Answer by voice" hidden></button>
+        <button id="viewToggle" class="view-btn" type="button">Chat</button>
       </div>
       <div id="meter" class="meter" role="progressbar" aria-label="Interview progress" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
     </header>
@@ -33,6 +33,8 @@
         You can also call or text <a href="tel:988">988</a> (Suicide &amp; Crisis Lifeline), or call <a href="tel:911">911</a> if you are in immediate danger.
       </p>
     </div>
+
+    <div id="avatar" class="nurse" aria-hidden="true" hidden></div>
 
     <main id="scroller" class="scroller" tabindex="-1" aria-label="Interview">
       <div id="chat" class="thread"></div>
@@ -51,6 +53,7 @@
     </footer>
   </div>
 
+  <script type="module" src="/static/avatar.js"></script>
   <script src="/static/voice.js"></script>
   <script src="/static/ui.js"></script>
   <script src="/static/app.js"></script>

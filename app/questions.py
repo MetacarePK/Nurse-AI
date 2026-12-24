@@ -105,19 +105,6 @@ def build_plan(patient, answers):
     add("visit_type", 0, "Wellness visit type",
         "Is this your first Medicare Annual Wellness Visit?",
         [opt("Yes, this is my first"), opt("No, I've had one before"), opt("I'm not sure")])
-    add("q1_1", 0, "Q1.1 Language, hearing or visual assistance",
-        "Before we start, do you need any language, hearing, or visual assistance for today's visit?",
-        [opt("No"), opt("Interpreter"), opt("Large Print"), opt("Audio Assist"), opt("Caregiver Present")],
-        type="multi", exclusive=0, hint="Select all that apply.")
-    if "Interpreter" in picked("q1_1"):
-        add_text("q1_1_language", 0, "Interpreter language", "Which language would you like an interpreter for?",
-                 ["Urdu", "Spanish", "Arabic", "Chinese", "Hindi"])
-    if "Caregiver Present" in picked("q1_1"):
-        add("q1_1_proxy", 0, "Someone else answering",
-            "Is your caregiver answering these questions on your behalf?", yes_no())
-        if score("q1_1_proxy") == 1:
-            add_text("q1_1_proxy_name", 0, "Caregiver / proxy respondent",
-                     "What is their name and relationship to you?", placeholder="e.g. Sara Khan, daughter")
     add("q1_2", 0, "Q1.2 General health", "In general, would you say your health is:",
         [opt("Excellent", 1), opt("Very Good", 2), opt("Good", 3), opt("Fair", 4), opt("Poor", 5)])
 

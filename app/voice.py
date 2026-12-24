@@ -22,6 +22,11 @@ NONE_OF_THEM = re.compile(
     r"(no|nope|nah|none|nothing)( (of (these|them|those)|thank you|thanks|i don't|i do not|i'm (good|fine|ok|okay)))?"
     r"( apply| applies)?")
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# A number someone cannot vouch for. ("Maybe ten" is an estimate, and is accepted.)
+NO_IDEA = re.compile(
+    r"\b(not sure|don't know|do not know|don't remember|do not remember|can't remember|cannot remember|no idea)\b")
+# The whole reply, to count as zero: "I never counted" is not an answer.
+ZERO = re.compile(r"(none|never|nothing)( at all| smoked)?|(i|i've|i have) never( smoked| did)?|not at all")
 
 # Other ways of saying an option, keyed by the option's label.
 ALIASES = {
@@ -30,10 +35,6 @@ ALIASES = {
     "Female": ["woman"],
     "Male": ["man"],
     "Prefer not to say": ["rather not say"],
-    "Interpreter": ["translator"],
-    "Large Print": ["big print", "large text", "bigger text"],
-    "Audio Assist": ["audio", "read aloud"],
-    "Caregiver Present": ["caregiver", "caretaker", "someone with me"],
     "Not at all": ["never", "no", "not really"],
     "Several days": ["some days", "a few days"],
     "More than half the days": ["more than half", "most days"],
@@ -49,8 +50,9 @@ ALIASES = {
     "Moderate": ["medium"],
     "Severe": ["very bad", "terrible"],
     "Never used": ["never", "never smoked"],
-    "Former user": ["former", "used to", "i quit", "i stopped"],
-    "Current user": ["current", "currently", "i smoke", "yes"],
+    "Former user": ["former", "used to", "used to smoke", "used to vape", "used to chew", "i quit", "i stopped",
+                    "quit vaping", "stopped vaping", "quit chewing"],
+    "Current user": ["current", "currently", "i smoke", "i vape", "vape", "vaping", "i chew", "yes"],
     "Within the last 15 years": ["less than 15 years"],
     "More than 15 years ago": ["over 15 years", "more than 15 years"],
     "Monthly or less": ["monthly", "once a month", "rarely", "occasionally"],
@@ -110,6 +112,8 @@ def normalize(text):
     text = re.sub(rf"\b({'|'.join(TENS)})[ -]({'|'.join(list(UNITS)[1:10])})\b",
                   lambda m: str(TENS[m[1]] + UNITS[m[2]]), text)
     text = re.sub(rf"\b({'|'.join([*TENS, *UNITS])})\b", lambda m: str(TENS.get(m[1], UNITS.get(m[1]))), text)
+    text = re.sub(r"\b(?:(\d+) |a )?hundred\b(?:(?: and)? (\d{1,2})\b)?",
+                  lambda m: str(int(m[1] or 1) * 100 + int(m[2] or 0)), text)
     text = re.sub(r"\b(a|an)(?= (pack|year|drink)\b)", "1", text)
     text = re.sub(r"[^a-z0-9'+.\- ]", " ", text)
     text = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", text)
@@ -198,9 +202,11 @@ def interpret(question, transcript):
     said = normalize(transcript)
     if question["type"] == "number":
         numbers = NUMBER.findall(said)
-        if not numbers and re.search(r"\b(none|never)\b", said):
+        if not numbers and ZERO.fullmatch(said):
             numbers = ["0"]
-        if len(numbers) != 1:
+        elif NEGATION.search(said):  # "not ten"
+            numbers = []
+        if len(numbers) != 1 or NO_IDEA.search(said):
             raise AnswerError("Please say just one number.")
         return None, numbers[0]
     choices = _match(question, said)

@@ -117,9 +117,14 @@ const Voice = (() => {
     return sounds.get(text);
   }
 
-  /** The sentences of `text`, fetched in order, each as soon as the one before has arrived. */
-  function queue(session, text) {
-    const lines = (text.match(/[^.?!]+[.?!]*/g) || []).map((line) => line.trim()).filter(Boolean);
+  /** Split the same way as the server (app/speech.py). Each choice ends in ";", so it is its own line. */
+  const split = (text) => (text.match(/[^.?!;]+[.?!;]*/g) || []).map((line) => line.trim()).filter(Boolean);
+
+  /** The silence after a line, in ms. Longer after a choice, so each one can be taken in. */
+  const breath = (line) => (line.endsWith(";") ? 700 : 250);
+
+  /** The lines, fetched in order, each as soon as the one before has arrived. */
+  function queue(session, lines) {
     let previous = Promise.resolve();
     const items = lines.map((line) => (previous = previous.then(() => sound(session, line))));
     items.forEach((item) => item.catch(() => {}));
@@ -128,17 +133,36 @@ const Voice = (() => {
 
   /** Starts fetching what Mia is about to say, so it is ready the moment she can say it. */
   function prefetch(session, text) {
-    if (context) queue(session, text);
+    window.Avatar?.fetch(text);
+    if (context) queue(session, split(text));
   }
 
-  function play(buffer, level) {
-    return new Promise((resolve) => {
+  let delay = null;
+  function delayed() {
+    if (!delay) {
+      delay = context.createDelay();
+      delay.delayTime.value = 0.08;
+      delay.connect(context.destination);
+    }
+    return delay;
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** Plays one line, with the nurse's lips if there is a clip for it. */
+  async function play(buffer, line, level, cancelled) {
+    // Her clip is given a moment to load; after that the line is heard without it.
+    if (window.Avatar) await Promise.race([window.Avatar.prepare(line), sleep(900)]);
+    if (cancelled()) return;
+    await new Promise((resolve) => {
       const player = context.createBufferSource();
       const meter = context.createAnalyser();
       meter.fftSize = 512;
       player.buffer = buffer;
       player.connect(meter);
-      meter.connect(context.destination);
+      // With her clip starting, the sound waits a moment so her lips are not behind it.
+      const lips = window.Avatar?.play(line);
+      meter.connect(lips ? delayed() : context.destination);
       const ticker = setInterval(() => level(Math.min(1, loudness(meter) * 6)), 60);
       let timer;
       const done = () => {
@@ -148,6 +172,7 @@ const Voice = (() => {
         player.onended = null;
         try { player.stop(); } catch { /* it had not started */ }
         player.disconnect();
+        window.Avatar?.hush();
         resolve();
       };
       timer = setTimeout(done, buffer.duration * 1000 + 1500);  // if the browser never reports the end
@@ -157,22 +182,33 @@ const Voice = (() => {
     });
   }
 
+  /** Says the lines one after another, until `cancelled`. `at` is told which one is playing. */
+  async function sayLines(session, lines, level, cancelled, at = () => {}) {
+    for (const [i, item] of queue(session, lines).entries()) {
+      let buffer;
+      try { buffer = await item; }
+      catch (error) {
+        if (cancelled()) return;
+        throw error;
+      }
+      if (cancelled()) return;
+      at(i);
+      await play(buffer, lines[i], level, cancelled);
+      if (cancelled()) return;
+      if (i < lines.length - 1) {
+        await sleep(breath(lines[i]));
+        if (cancelled()) return;
+      }
+    }
+  }
+
   /** Says `text`. Resolves to false if something else took over meanwhile. */
   async function say(session, text, level = () => {}) {
     stop();
     const mine = generation;
-    for (const item of queue(session, text)) {
-      let buffer;
-      try { buffer = await item; }
-      catch (error) {
-        if (mine !== generation) return false;
-        throw error;
-      }
-      if (mine !== generation) return false;
-      await play(buffer, level);
-      if (mine !== generation) return false;
-    }
-    return true;
+    window.Avatar?.fetch(text);
+    await sayLines(session, split(text), level, () => mine !== generation);
+    return mine === generation;
   }
 
   /** The recording as 16 kHz, 16-bit samples: what the server's listener wants. */
@@ -233,19 +269,30 @@ const Voice = (() => {
       const handler = (block) => {
         if (mine !== generation) return finish(null);
         const now = performance.now();
+        const talking = !speaking && Boolean(events.talking?.());  // Mia is speaking, the patient is not yet
+        if ((talking && !events.barge) || (!speaking && events.ignore?.())) {
+          before = [];
+          loud = 0;
+          waitingSince = now;
+          return;
+        }
         let sum = 0;
         for (let i = 0; i < block.length; i++) sum += block[i] * block[i];
         const level = Math.sqrt(sum / block.length);
-        const above = level > Math.max(0.018, floor * 3);
-        loud = above ? loud + 1 : 0;
-        floor += (level - floor) * (level < floor ? 0.2 : speaking ? 0.002 : 0.01);
-        events.level(Math.min(1, level * 8));
+        // Over her own voice it takes a louder, longer sound, so she does not hear herself.
+        const above = level > Math.max(talking ? 0.045 : 0.018, floor * 3);
+        // over her voice, a gap between syllables does not start the count again
+        loud = above ? loud + 1 : talking ? Math.max(0, loud - 1) : 0;
+        floor += (level - floor) * (level < floor ? 0.2 : speaking ? 0.002 : talking ? 0.02 : 0.01);
+        if (!talking) events.level(Math.min(1, level * 8));
         if (above) lastLoud = now;
 
         if (!speaking) {
           before.push(block);
-          while (before.length > 1 && (before.length * block.length) / rate > 0.5) before.shift();
-          if (loud >= 3) {
+          // a longer run-up over her voice, where it takes longer to be sure the patient is speaking
+          while (before.length > 1 && (before.length * block.length) / rate > (talking ? 0.6 : 0.5)) before.shift();
+          if (talking) waitingSince = now;
+          if (loud >= (talking ? 5 : 3)) {
             speaking = true;
             spokeAt = now;
             heard = before;
@@ -280,12 +327,56 @@ const Voice = (() => {
     });
   }
 
-  /** The patient's next reply as text; null if something else took over. */
-  async function listen(session, events) {
+  const wordsOf = (text) => text.toLowerCase().match(/[a-z0-9']+/g) || [];
+  /** Nothing but words from the line she was saying: most likely her own voice from the speaker. */
+  const isEcho = (heard, line) => {
+    const said = wordsOf(line);
+    const got = wordsOf(heard);
+    return got.length > 0 && got.every((word) => said.includes(word));
+  };
+
+  /**
+   * Says `text` (which may be empty) while already listening, so the patient can answer over her.
+   * Resolves to their words ("" if it was only noise), or null if something else took over.
+   */
+  async function converse(session, text, events) {
     stop();
     const mine = generation;
-    const text = await record(session, events);
-    return mine === generation ? text : null;
+    window.Avatar?.fetch(text);
+    let lines = split(text);
+    for (let interruptions = 0; ;) {
+      let talking = lines.length > 0;
+      let at = 0;
+      let cut = -1;  // the line the patient spoke over
+      const cancelled = () => cut >= 0 || mine !== generation;
+      const reply = record(session, {
+        ...events,
+        barge: events.barge && interruptions < 2,  // twice mistaken: let her finish
+        talking: () => talking,
+        speech: () => {
+          if (talking) { cut = at; talking = false; silence?.(); }
+          events.speech();
+        },
+      });
+      reply.catch(() => {});  // reported below
+      if (talking) events.speaking();
+      try {
+        await sayLines(session, lines, events.level, cancelled, (i) => { at = i; });
+      } catch {
+        // The question is on screen, so carry on and listen.
+      }
+      talking = false;
+      if (!cancelled()) {
+        if (events.ignore?.()) abandon?.();  // answering by hand: nothing to listen for
+        else events.listening();
+      }
+      const words = await reply;
+      if (mine !== generation) return null;
+      if (cut < 0 || (words && !isEcho(words, lines[cut]))) return words;
+      // A cough, or her own voice: she carries on from the line that was cut off.
+      interruptions += 1;
+      lines = lines.slice(cut);
+    }
   }
 
   return {
@@ -294,12 +385,11 @@ const Voice = (() => {
     enable,
     micOn,
     say,
+    converse,
     prefetch,
-    listen,
     stop,
     releaseMic,
     release: () => { stop(); releaseMic(); },
     available: () => supported && server,
-    ready: () => server && context?.state === "running",
   };
 })();

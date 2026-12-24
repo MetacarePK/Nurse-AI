@@ -9,7 +9,6 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
 let state = null;          // server state once the visit has started
 let intake = { step: "name", name: "", dob: "" };
 let busy = false;
-let readAloud = false;
 let submit = () => {};     // what Continue does for the current step
 let finishTimer;           // clears the finished screen if nobody presses Finish
 let restore = null;        // the answer removed by Back, offered again on the question
@@ -24,8 +23,10 @@ let answeredAloud = false; // so the screen can show what was recorded
 let misses = 0;            // replies to this question that weren't understood
 let lastChoices = "";      // the choices last read out, so a repeated scale isn't read every time
 let silences = 0;          // quiet spells on this question
+let byHand = false;        // the patient started tapping or typing an answer, so Mia doesn't listen over it
 let ack = null;            // "Okay." playing while the answer is saved
 let lastNotice = { text: "", kind: "" };
+let view = sessionStorage.getItem("view") === "chat" ? "chat" : "video";  // Mia on screen, or the chat
 
 const el = UI.el;
 
@@ -54,7 +55,6 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /* ---------- the shell ---------- */
 
 $("mark").appendChild(UI.presence());
-UI.withIcon($("voiceToggle"), "mic");
 UI.withIcon($("back"), "back");
 $("crisisIcon").appendChild(UI.icon("alert", "icon"));
 
@@ -111,10 +111,20 @@ function setSend(mode, label = "Continue") {
   }
 }
 
+/** "video" is Mia speaking and listening; "chat" is the whole conversation, quiet. */
+function setView(next) {
+  view = next;
+  sessionStorage.setItem("view", view);
+  document.querySelector(".app").dataset.view = view;
+  $("viewToggle").textContent = view === "video" ? "Chat" : "Video";
+  $("viewToggle").setAttribute("aria-label", view === "video" ? "Switch to chat" : "Switch to video");
+  scrollDown();
+}
+setView(view);
+
 /** Header and banners for a screen that is not a question. */
 function resetChrome() {
   $("meter").hidden = $("crisis").hidden = $("back").hidden = true;
-  $("voiceToggle").hidden = true;
   $("progressLabel").textContent = "Annual Wellness Visit";
   $("sectionName").textContent = "";
   document.body.classList.remove("interview");
@@ -127,15 +137,6 @@ function action(label, onClick, kind = "primary") {
   button.onclick = onClick;
   chips.appendChild(button);
   return button;
-}
-
-/** Reads out text for patients who asked for audio assistance in the tap version. */
-function speak(text) {
-  window.speechSynthesis?.cancel();
-  if (!readAloud) return;
-  if (!text) Voice.stop();
-  else if (state && Voice.ready()) Voice.say(state.session_id, text).catch(() => {});
-  else window.speechSynthesis?.speak(new SpeechSynthesisUtterance(text));
 }
 
 async function api(path, options = {}) {
@@ -218,7 +219,6 @@ function showIntake() {
   }
   focusQuestion();
   scrollDown(true);
-  speak(chat.querySelector("#question")?.textContent);
 }
 
 /** Enter sends a written answer; Shift+Enter starts a new line. */
@@ -269,50 +269,58 @@ function showConfirm() {
   composer.hidden = true;
   $("send").hidden = true;  // these buttons are the answers
   const edit = () => { intake.step = "name"; showIntake(); };
-  if (Voice.available()) {
-    chips.classList.add("pair");
-    action("Tap to answer", () => begin(false, createVisit));
-    action("Speak to answer", () => begin(true, createVisit), "ghost");
-  } else {
-    action("Start interview", () => begin(false, createVisit));
-  }
+  action("Start interview", () => begin(view === "video" && Voice.available(), createVisit));
   action("Edit details", edit, "quiet");
 }
 
 const createVisit = () => run(() => api("/api/session", { method: "POST", body: { name: intake.name, dob: intake.dob } }));
 
-/** Starts or continues a visit. For an interview the microphone is allowed first. */
-async function begin(aloud, open) {
-  Voice.unlock();  // while the tap still counts
-  if (aloud && !(await allowMicrophone(open))) return;
-  interview = aloud;
-  lastChoices = "";
-  sessionStorage.setItem("voice", aloud ? "1" : "");
-  await open();
+/* ---------- starting ---------- */
+
+const MIC_OFF = "The microphone is off, so please tap or type your answers.";
+
+/** The first screen. The tap also lets the browser play sound later. */
+function showStart() {
+  intakeShown = false;
+  message(GREETING, ["Tap Start and I'll ask you some questions."]);
+  action("Start", start);
 }
 
-async function allowMicrophone(open) {
-  const permission = Voice.enable();
-  message("Allow your microphone", ["Choose Allow when your browser asks."], "", true);
+/** Asks for the microphone if it is needed. If it is refused the visit carries on as a chat. */
+async function allowMicrophone(append) {
+  if (Voice.micOn()) return true;
+  message("Allow your microphone", ["Choose Allow when your browser asks."], "", append);
   try {
-    await permission;
+    await Voice.enable();
     return true;
   } catch {
-    message("The microphone is off", ["Allow it in your browser settings, then try again."], "", true);
-    chips.classList.add("pair");
-    action("Try again", () => begin(true, open));
-    action("Tap to answer", () => begin(false, open), "ghost");
+    setView("chat");
     return false;
   }
+}
+
+async function start() {
+  Voice.unlock();  // while the tap still counts
+  const refused = view === "video" && Voice.available() && !(await allowMicrophone(false));
+  showIntake();
+  if (refused) notify(MIC_OFF, "info");
+}
+
+/** Starts or continues a visit. */
+async function begin(aloud, open) {
+  Voice.unlock();  // while the tap still counts
+  const refused = aloud && !(await allowMicrophone(true));
+  interview = aloud && !refused;
+  lastChoices = "";
+  sessionStorage.setItem("voice", interview ? "1" : "");
+  await open();
+  if (refused) notify(MIC_OFF, "info");
 }
 
 /** After a reload, browsers need one tap before they will play sound again. */
 function showContinue(visit) {
   message("Welcome back", []);
-  chips.classList.add("pair");
-  const open = () => render(visit);
-  action("Speak to answer", () => begin(true, open));
-  action("Tap to answer", () => begin(false, open), "ghost");
+  action("Continue", () => begin(view === "video" && Voice.available(), () => render(visit)));
 }
 
 /* ---------- voice interview ---------- */
@@ -342,31 +350,28 @@ function acknowledge() {
   ack = Voice.say(state.session_id, "Okay.", showLevel).catch(() => false);
 }
 
-/** Mia says something, then listens. */
-async function mia(text) {
-  setPhase("speaking", "Mia is speaking…");
-  Voice.prefetch(state.session_id, text);  // fetched while "Okay." is still playing
-  try {
-    if (ack) {
-      const waiting = ack;
-      ack = null;
-      await waiting;
-    }
-    if (!(await Voice.say(state.session_id, text, showLevel))) return;  // interrupted
-  } catch {
-    // The question is on screen, so carry on and listen.
-  }
-  listen();
-}
-
-async function listen() {
+/** Mia says something (or nothing) while listening for the reply. */
+async function mia(text, { barge = true } = {}) {
   const current = stage;
   if (!current) return;
-  setPhase("listening", "Listening…");
+  if (text) {
+    setPhase("speaking", "Mia is speaking…");
+    Voice.prefetch(state.session_id, text);  // fetched while "Okay." is still playing
+  }
+  if (ack) {
+    const waiting = ack;
+    ack = null;
+    await waiting;
+    if (stage !== current || !interview) return;  // something newer took over
+  }
   let words;
   try {
-    words = await Voice.listen(state.session_id, {
+    words = await Voice.converse(state.session_id, text, {
+      barge,
       level: showLevel,
+      ignore: () => byHand,
+      speaking: () => setPhase("speaking", "Mia is speaking…"),
+      listening: () => setPhase("listening", "Listening…"),
       speech: () => setPhase("listening", "I'm hearing you…"),
       quiet: () => { silences += 1; if (silences === 2) mia("Take your time. I'm listening."); },
       thinking: () => setPhase("thinking", "One moment…"),
@@ -375,27 +380,32 @@ async function listen() {
   } catch {
     if (!Voice.micOn()) return setPhase("idle", "The microphone stopped. Please reload the page.");
     setPhase("idle", "I couldn't hear that. Trying again…");
-    setTimeout(() => { if (stage === current && interview) listen(); }, 2000);
+    setTimeout(() => { if (stage === current && interview) mia(""); }, 2000);
     return;
   }
+  if (byHand && stage === current) return setPhase("idle", "Tap or type your answer.");  // typed meanwhile
   if (words === null) return;  // something else took over
   if (words) heard(words);
-  else listen();  // only noise
+  else mia("");  // only noise
 }
 
+// The patient is asking Mia something. She only asks the set questions.
+const ASKING = /^(what|why|how|who|when|where|can|could|do|does|is|are)\b.*\?$|\b(what does (that|this|it) mean|what do you mean|i don'?t understand|i do not understand|can you explain)\b/i;
+
 function heard(words) {
-  stage.heard.textContent = `“${words}”`;
+  stage.heard.textContent = `You said: “${words}”`;
   setPhase("thinking", "One moment…");
   const said = words.toLowerCase().replace(/[.!?,]/g, "").trim();
   if (/^(go back|previous question)$/.test(said)) return $("back").hidden ? mia("This is the first question.") : $("back").click();
-  if (/^(repeat|repeat that|repeat the question|say that again|pardon)$/.test(said)) {
+  if (/^((can you |could you )?(repeat|repeat that|repeat the question|say that again)|pardon)$/.test(said)) {
     return mia(questionSpeech(state.question, true));
   }
+  if (ASKING.test(words.trim())) return mia("Please ask a staff member.");
   if (state.question.type !== "text") {
     acknowledge();
     return send({ text: words, spoken: true });
   }
-  // Written answers are read back first: names and medicines are easy to mishear.
+  // Written answers are checked first: names and medicines are easy to mishear.
   const input = field.querySelector("input, textarea");
   if (unconfirmed && /^(yes|yeah|yep|correct|right|that's right|that is right|yes it is|yes that's right|send)$/.test(said)) {
     acknowledge();
@@ -407,7 +417,7 @@ function heard(words) {
   }
   unconfirmed = input.value = words.slice(0, 500);
   input.dispatchEvent(new Event("input"));
-  mia(`I heard: ${unconfirmed.replace(/[.?!]+$/, "")}. Is that right?`);
+  mia("Is that right?");  // the words are on screen
 }
 
 /* ---------- sending answers ---------- */
@@ -445,14 +455,16 @@ async function send(payload, row = null) {
   if (interview && payload.spoken && state?.question?.id === question.id && lastNotice.kind === "error") {
     answeredAloud = false;
     misses += 1;
-    if (misses <= 2) mia(`${lastNotice.text} ${question.say_choices}`);
-    else listen();  // keep listening without repeating ourselves
+    // A message with no clip stays on screen, and she says the usual one.
+    const reason = window.Avatar?.knows(lastNotice.text) === false ? "Sorry, I didn't catch that." : lastNotice.text;
+    if (misses <= 2) mia(`${reason} ${question.say_choices}`);
+    else mia("");  // keep listening without repeating ourselves
   }
 }
 
 /* ---------- showing the visit ---------- */
 /** Mia's "typing" pause before a question. None for the voice interview or reduced motion. */
-const typingTime = (text) => (interview || calm.matches ? 0 : Math.min(400 + text.length * 5, 800));
+const typingTime = (text) => (view === "video" || interview || calm.matches ? 0 : Math.min(400 + text.length * 5, 800));
 
 async function render(next) {
   if (state && next.error && state.question?.id === next.question?.id) {
@@ -477,16 +489,12 @@ async function render(next) {
   unconfirmed = "";
   misses = 0;
   silences = 0;
-  if (state.large_text) setLargeText(true);
-  if (state.read_aloud) setReadAloud(true);
+  byHand = false;
 
   const first = state.patient.name.split(" ")[0];
   $("crisis").hidden = !state.crisis;
   $("back").hidden = state.history.length === 0 && !q?.follow_up;
   renderProgress();
-  $("voiceToggle").hidden = !(Voice.available() && q);
-  $("voiceToggle").setAttribute("aria-pressed", interview);
-  $("voiceToggle").setAttribute("aria-label", interview ? "Voice answers are on. Switch to tapping" : "Answer by voice");
   document.body.classList.toggle("interview", interview && Boolean(q));
 
   // Said before the next question: the safety message first.
@@ -568,14 +576,13 @@ function matchPrevious(q, answer) {
 function renderQuestion(q, spoken, recorded, earlier) {
   if (interview) {
     buildStage();
-    if (recorded) stage.heard.textContent = `Recorded: ${recorded}`;
+    if (recorded) stage.heard.textContent = `You said: ${recorded}`;
   }
   const { root } = UI.ask(q.text, {
     lead: state.resumed ? ["Welcome back."] : [],
     hint: q.type === "multi" ? q.hint : "",
   });
   chat.appendChild(root);
-  if (!interview) speak([q.say, q.say_choices].filter(Boolean).join(" "));
 
   if (q.type === "single" || q.type === "multi") {
     setSend("label");
@@ -626,13 +633,15 @@ function renderQuestion(q, spoken, recorded, earlier) {
       } else send({ text: value });
     };
   }
-  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "));
+  // the safety message is heard to the end
+  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "), { barge: !spoken });
   scrollDown(true);
   requestAnimationFrame(() => { scrollDown(true); focusQuestion(); });
 }
 
 function renderDone(first) {
   panel.hidden = true;
+  $("back").hidden = true;  // no way back into this patient's answers
   chat.replaceChildren();  // the finished answers are not left on screen
   const { root, heading } = UI.completion({ first, onFinish: reset });
   chat.appendChild(root);
@@ -641,9 +650,8 @@ function renderDone(first) {
   Voice.releaseMic();  // nothing more to hear
   ack = null;
   const safety = state.crisis ? "You're not alone. Please tell a staff member now. " : "";
-  const closing = `Thank you, ${first}. Your answers have been sent to your care team.`;
+  const closing = "Thank you. Your responses have been submitted to your care team.";
   if (interview) Voice.say(state.session_id, safety + closing).catch(() => {});
-  else speak(closing);
   // The next patient must not see this visit. A refresh now starts fresh, and so does Finish.
   // The screen also clears itself after a long while, except when crisis numbers are showing.
   sessionStorage.removeItem("visit");
@@ -666,33 +674,24 @@ if (window.visualViewport) {
 }
 
 /* ---------- controls ---------- */
-function setLargeText(on) {
-  document.documentElement.classList.toggle("large", on);
-}
-function setReadAloud(on) {
-  readAloud = on;
-  if (!on) speak("");
-}
-
 function endLocalVisit() {
   clearTimeout(finishTimer);
   Voice.release();
   ack = null;
   sessionStorage.removeItem("voice");
   sessionStorage.removeItem("visit");
+  setView("video");
   interview = false;
   restore = null;
   state = null;
   intake = { step: "name", name: "", dob: "" };
-  setLargeText(false);
-  setReadAloud(false);
 }
 
 /** Starts again for the next patient and forgets this visit on the server. */
 function reset() {
   if (state) api(`/api/session/${state.session_id}`, { method: "DELETE" }).catch(() => {});
   endLocalVisit();
-  showIntake();
+  showStart();
 }
 
 composer.onsubmit = (event) => { event.preventDefault(); if (!busy) submit(); };
@@ -704,30 +703,46 @@ $("back").onclick = () => {
   restore = state.question?.follow_up || !last ? null : { answer: last.answer, count: state.history.length };
   run(() => api(`/api/session/${state.session_id}/back`, { method: "POST" }));
 };
-$("voiceToggle").onclick = async () => {
+$("viewToggle").onclick = async () => {
   if (busy) return;
-  if (interview) {
+  const asking = Boolean(state?.question);
+  if (view === "video") {
+    setView("chat");
     interview = false;
-    Voice.release();
+    ack = null;
+    Voice.release();  // the chat is quiet, and the microphone is off
   } else {
-    try { await Voice.enable(); }
-    catch { notify("The microphone is off. Allow it in your browser settings."); return; }
-    interview = true;
+    setView("video");
+    if (asking && Voice.available()) {
+      Voice.unlock();
+      try {
+        await Voice.enable();
+        interview = true;
+      } catch {
+        setView("chat");
+        notify(MIC_OFF, "info");
+        return;
+      }
+    }
   }
+  if (!asking) return;
   sessionStorage.setItem("voice", interview ? "1" : "");
   lastChoices = "";
   render({ ...state, error: null });
 };
 
-// Tapping or typing takes over from the microphone.
-const takeOver = () => {
+// Tapping never cuts Mia off mid-sentence; only sending an answer or going back does. Once the patient
+// answers by hand she stops listening, so background sound can't overwrite what they typed or ticked.
+function answeringByHand() {
   if (!interview || !stage) return;
+  byHand = true;
+  if (!stage.root.classList.contains("listening")) return;  // still speaking: she finishes first
   Voice.stop();
   setPhase("idle", "Tap or type your answer.");
-};
-chips.addEventListener("click", takeOver);
-field.addEventListener("pointerdown", takeOver);
-field.addEventListener("keydown", takeOver);
+}
+chips.addEventListener("click", (event) => { if (event.target.closest("button")) answeringByHand(); });
+chips.addEventListener("change", answeringByHand);  // a ticked box
+field.addEventListener("input", (event) => { if (event.isTrusted) answeringByHand(); });  // not words she heard
 document.addEventListener("pointerdown", () => { if (interview) Voice.unlock(); });
 document.addEventListener("visibilitychange", () => {
   if (!interview || !stage) return;
@@ -745,5 +760,5 @@ document.addEventListener("visibilitychange", () => {
       return await render(visit);
     } catch { sessionStorage.removeItem("visit"); }
   }
-  showIntake();
+  showStart();
 })();

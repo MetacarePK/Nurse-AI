@@ -21,7 +21,7 @@
   --crit-tint: #fdecea;
   --crit-line: #f1c2be;
 
-  /* type scale (rem, so Large Print can scale everything at once) */
+  /* type scale (rem, so it follows the browser's text size) */
   --fs-question: clamp(1.5rem, 1.25rem + 1vw, 1.75rem);  /* 24px phone, 28px desktop */
   --fs-body: 1rem;          /* 16px: answers, buttons, inputs */
   --fs-support: .9375rem;   /* 15px: past questions, hints */

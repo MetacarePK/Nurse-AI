@@ -1,7 +1,7 @@
 # AI Nurse: Annual Wellness Visit chatbot
 
-A FastAPI chatbot that walks a patient through the AWV script in `quetsion.txt` and saves a PDF summary for the care team.
-The patient sees only a thank-you message; the PDF is never sent to the browser.
+A FastAPI chatbot that walks a patient through the AWV script in `quetsion.txt` and saves a summary for the care team, as a PDF
+and as plain text to paste into the EMR. The patient sees only a thank-you message; neither file is sent to their browser.
 
 ## Run
 
@@ -12,7 +12,7 @@ python3 -m venv .venv
 ```
 
 - Patient chat: http://127.0.0.1:8000
-- Admin dashboard: http://127.0.0.1:8000/admin (user `admin`): counts, download one report or all as a ZIP, delete a report
+- Admin dashboard: http://127.0.0.1:8000/admin (user `admin`): counts, copy a report's text, download one report or all as a ZIP, delete a report
 
 ## Tests
 
@@ -73,7 +73,6 @@ If the AI check is on but never asks a follow-up, look for errors with
 ## Settings (`.env`)
 
 ```
-CLINIC_NAME=Meta X Care
 ADMIN_PASSWORD=choose-a-password   # required: /admin stays closed without it
 REPORTS_DIR=reports                # where finished PDFs are saved
 OPENROUTER_API_KEY=                # turns on the AI answer check
@@ -85,16 +84,20 @@ AI_CHECKS=                         # "off" disables the check even with a key
 
 - `data/drafts/`: half-finished visits, so entering the same name and date of birth continues from the same
   question. Removed when the PDF is saved, or after 24 hours of inactivity. **Contains health information.**
-- `reports/`: one PDF per finished visit. **These contain patient health information and are not encrypted.**
+- `reports/`: one PDF and one text file per finished visit. **These contain patient health information and are not encrypted.**
 - `data/stats.db`: a random visit id, dates and counts. No patient data.
 
 Run a single server process (no `--workers`), because visits are also held in memory.
 
 ## Two ways to answer
 
-After confirming their details, patients choose **Tap answers** or **Voice interview**. For the interview the
-page asks for the microphone once, then runs hands-free: an animated Mia reads each question, listens until the
-patient pauses, and moves on. Patients can still tap an answer, and the button in the header turns voice on or off.
+The visit opens on a **Start** button under Mia. The page asks for the microphone once, the patient types their
+name and date of birth, and then the interview runs hands-free: Mia asks each question, listens, and moves on.
+The patient can answer while she is still talking, or tap an answer. **Chat** at the top switches to a quiet text
+chat with the whole conversation (the microphone is off there), and **Video** switches back; no answers are lost.
+If the microphone is refused, the chat opens instead. If the patient asks Mia a question, she says
+"Please ask a staff member."
+
 Spoken replies are matched to options by fixed rules in `app/voice.py`; if a reply isn't clear, Mia asks again.
 
 Both speech models run on this server, so no audio goes to another company and recordings are not saved:
@@ -106,9 +109,26 @@ The Docker build downloads both (about 500 MB). The app needs up to 2 GB of memo
 2 CPU cores. After the first start it spends several minutes preparing the script's speech in the
 background; until then some questions take a few seconds to play. The interview needs HTTPS.
 
+## The nurse on screen
+
+A real-looking nurse, who is not a real person. She sits and blinks while she listens, and plays a ready-made video
+clip of each line she says. It costs nothing per visit, and nothing is sent anywhere. The screen labels her
+"Virtual Assistant". She is left out on short screens and while the phone keyboard is open.
+
+- `app/static/mia/idle.mp4`: her sitting quietly. `poster.jpg` is shown while it loads.
+- `app/static/mia/clips/`: one silent clip per line, and `index.json` saying which is which. **These are not made
+  by the server.** Without them she is still heard, but her lips do not move.
+- The clips were made with a separate tool, `mia-studio`, on a computer with a graphics card. It is not part of this
+  project, so keep your copy of it.
+- **If you change a question or anything Mia says**, the new line needs a clip; until then she is heard, but her lips
+  do not move. Put the new list of lines in the tool's `lines.txt`, run it, and copy its `output/clips/` here:
+  `python -c "from app.speech import script_sentences as s; print('\n'.join(s()))" > lines.txt`
+- Her portrait and video were generated with Google's AI tools. Check that their terms allow your use before
+  going live.
+
 ## AI answer check
 
-When a typed answer misses part of the question (a caregiver's name without the relationship), the bot asks
+When a typed answer misses part of the question (a family member without the condition they had), the bot asks
 once for the rest. The model (GPT-4o mini through OpenRouter) only says which part is missing; the follow-up wording is fixed in `app/ai_check.py`.
 If there is no key, or the call fails, the answer is accepted as typed.
 
@@ -121,6 +141,9 @@ data needs a signed one with every company that receives it.
 
 The script assumes an EHR, which is not connected, so the bot also asks: sex at birth, first or returning visit,
 current opioid prescription, and (for former smokers aged 50–80) time since quitting.
+
+Left out of the script at the clinic's request: Q1.1 (language, hearing and visual assistance) and its caregiver
+follow-ups.
 
 ## Before real patients use it
 

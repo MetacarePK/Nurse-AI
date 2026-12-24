@@ -1,4 +1,4 @@
-"""The pre-visit summary PDF."""
+"""The pre-visit summary: a PDF, and the same content as plain text for pasting into an EMR."""
 import io
 import re
 import unicodedata
@@ -10,7 +10,7 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import CondPageBreak, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import CondPageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .questions import MODULES, build_plan
 from .scoring import FOLLOW_UP, NOTE, URGENT, evaluate
@@ -22,7 +22,6 @@ BLUE_SOFT = colors.HexColor("#DAEBFF")
 LINE = colors.HexColor("#DCE5EC")
 STRIPE = colors.HexColor("#F7F9FB")
 RED = colors.HexColor("#B91C1C")
-RED_SOFT = colors.HexColor("#FDECEC")
 
 LEVEL_COLORS = {URGENT: RED, FOLLOW_UP: colors.HexColor("#B45309"), NOTE: BLUE}
 
@@ -102,19 +101,62 @@ class NumberedCanvas(canvas.Canvas):
         super().save()
 
 
-def build_pdf(patient, answers, clinic_name):
-    flags, scores = evaluate(patient, answers)
-    dob = date.fromisoformat(patient["dob"])
+def patient_details(patient, answers):
+    """(label, value) pairs for the top of the summary."""
     visit = answers.get("visit_type", {}).get("values", [""])[0]
     visit_label = "Subsequent AWV (G0439)" if visit == "No, I've had one before" else "Initial AWV (G0438)"
     if visit == "I'm not sure":
         visit_label = "Please verify (G0438 / G0439)"
-    assistance = ", ".join(answers.get("q1_1", {}).get("values", ["No"]))
-    if "q1_1_language" in answers:
-        assistance += f" ({answers['q1_1_language']['values'][0]})"
-    respondent = "Patient"
-    if "q1_1_proxy_name" in answers:
-        respondent = "Proxy: " + answers["q1_1_proxy_name"]["values"][0]
+    info = [
+        ("Patient name", patient["name"]), ("Date of birth", pretty_date(date.fromisoformat(patient["dob"]))),
+        ("Age", f"{patient['age']} years"), ("Sex at birth", answers.get("sex", {}).get("values", ["-"])[0]),
+        ("Visit type", visit_label),
+    ]
+    return info
+
+
+def answered_modules(patient, answers):
+    """(module number, title, answered questions) for each module with at least one answer."""
+    plan = build_plan(patient, answers)
+    for index, title in enumerate(MODULES):
+        answered = [q for q in plan if q["module"] == index and q["id"] in answers]
+        if answered:
+            yield index + 1, title, answered
+
+
+# Curly quotes and long dashes turn into stray symbols in some medical record systems.
+PLAIN = str.maketrans({"–": "-", "—": "-", "‘": "'", "’": "'", "“": '"', "”": '"', "…": "..."})
+
+
+def build_text(patient, answers):
+    """The summary as plain text: one item per line, no tables, ready to paste."""
+    flags, scores = evaluate(patient, answers)
+    info = patient_details(patient, answers)
+
+    def one_line(value):
+        return " ".join(str(value).split())
+
+    lines = ["ANNUAL WELLNESS VISIT - PRE-VISIT SCREENING SUMMARY", f"Completed: {pretty_date(date.today())}", ""]
+    lines += [f"{label}: {one_line(value)}" for label, value in info]
+    lines += ["", "CLINICIAN FOLLOW-UPS"]
+    for f in flags:
+        code = f" ({f['code']})" if f["code"] else ""
+        lines.append(f"- {f['level'].upper()}: {f['title']}. {one_line(f['detail'])}{code}")
+    if not flags:
+        lines.append("No screening triggers were raised by the answers given.")
+    lines += ["", "SCREENING SCORES"]
+    lines += [f"- {name}: {score} ({result})" for name, score, result in scores]
+    for _, title, answered in answered_modules(patient, answers):
+        lines += ["", title.upper()]
+        lines += [f"- {q['label']}: {one_line(', '.join(answers[q['id']]['values']))}" for q in answered]
+    lines += ["", "Based on the patient's self-reported answers. Screening results are not a diagnosis "
+                  "and must be reviewed by a clinician."]
+    return "\n".join(lines).translate(PLAIN) + "\n"
+
+
+def build_pdf(patient, answers):
+    flags, scores = evaluate(patient, answers)
+    info = patient_details(patient, answers)
 
     def first_page(c, _doc):
         c.saveState()
@@ -125,33 +167,19 @@ def build_pdf(patient, answers, clinic_name):
         c.drawString(MARGIN, PAGE_HEIGHT - 15 * mm, "Annual Wellness Visit")
         c.setFont("Helvetica", 10.5)
         c.drawString(MARGIN, PAGE_HEIGHT - 22.5 * mm, "Pre-visit screening summary for the care team")
-        c.setFont("Helvetica-Bold", 11)
-        c.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 15 * mm, clinic_name)
         c.setFont("Helvetica", 9)
         c.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 22.5 * mm, f"Completed {pretty_date(date.today())}")
         c.restoreState()
 
     story = [Spacer(1, 21 * mm)]
 
-    info = [
-        ("Patient name", patient["name"]), ("Date of birth", pretty_date(dob)),
-        ("Age", f"{patient['age']} years"), ("Sex at birth", answers.get("sex", {}).get("values", ["-"])[0]),
-        ("Visit type", visit_label), ("Answered by", respondent),
-    ]
     cells = [[p(label, SMALL), p(value, BOLD)] for label, value in info]
+    cells += [["", ""]] * (len(cells) % 2)  # two pairs to a row
     rows = [cells[i] + cells[i + 1] for i in range(0, len(cells), 2)]
-    rows.append([p("Assistance needs", SMALL), p(assistance, BOLD), "", ""])
     story.append(table(rows, [WIDTH * .16, WIDTH * .34, WIDTH * .16, WIDTH * .34], [
         ("BACKGROUND", (0, 0), (-1, -1), STRIPE),
         ("BOX", (0, 0), (-1, -1), 0.75, LINE),
-        ("SPAN", (1, -1), (3, -1)),
     ]))
-
-    if any(f["level"] == URGENT for f in flags):
-        banner = ParagraphStyle("banner", parent=BOLD, fontSize=11, leading=15, textColor=RED)
-        story += [Spacer(1, 8), table(
-            [[p("URGENT: this patient needs immediate clinical follow-up. See the items below.", banner)]], [WIDTH],
-            [("BACKGROUND", (0, 0), (-1, -1), RED_SOFT), ("BOX", (0, 0), (-1, -1), 1.2, RED)])]
 
     story.append(Paragraph("Clinician follow-ups", HEADING))
     if flags:
@@ -169,24 +197,13 @@ def build_pdf(patient, answers, clinic_name):
         ["Screen", "Score", "Result"], [[p(a), p(b, BOLD), p(c)] for a, b, c in scores],
         [WIDTH * .50, WIDTH * .22, WIDTH * .28]))
 
-    plan = build_plan(patient, answers)
-    for index, title in enumerate(MODULES):
-        answered = [q for q in plan if q["module"] == index and q["id"] in answers]
+    for number, title, answered in answered_modules(patient, answers):
         rows = [[[p(q["label"], BOLD), p(q["text"], SMALL)], p(", ".join(answers[q["id"]]["values"]))] for q in answered]
-        if rows:
-            story += [CondPageBreak(35 * mm), Paragraph(f"Module {index + 1}: {escape(title)}", HEADING),
-                      data_table(["Question", "Patient answer"], rows, [WIDTH * .64, WIDTH * .36])]
+        story += [CondPageBreak(35 * mm), Paragraph(f"Module {number}: {escape(title)}", HEADING),
+                  data_table(["Question", "Patient answer"], rows, [WIDTH * .64, WIDTH * .36])]
 
-    blank = [[""] for _ in range(3)]
-    story.append(KeepTogether([
-        Paragraph("Clinician notes", HEADING),
-        table(blank, [WIDTH], [("LINEBELOW", (0, 0), (-1, -1), 0.5, LINE)], rowHeights=[8 * mm] * 3),
-        Spacer(1, 22),
-        table([[p("Clinician signature", SMALL), "", p("Date", SMALL)]], [WIDTH * .55, WIDTH * .10, WIDTH * .35],
-              [("LINEABOVE", (0, 0), (0, 0), 0.8, INK), ("LINEABOVE", (2, 0), (2, 0), 0.8, INK)]),
-        Spacer(1, 10),
-        p("Based on the patient's self-reported answers. Screening results are not a diagnosis and must be reviewed by a clinician.", SMALL),
-    ]))
+    story += [Spacer(1, 16), p("Based on the patient's self-reported answers. Screening results are not a diagnosis "
+                               "and must be reviewed by a clinician.", SMALL)]
 
     footer = f"{patient['name']}  |  DOB {pretty_date(date.fromisoformat(patient['dob']))}"
     canvas_class = type("PatientCanvas", (NumberedCanvas,), {"footer_name": footer})
@@ -194,6 +211,6 @@ def build_pdf(patient, answers, clinic_name):
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer, pagesize=letter, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN, bottomMargin=18 * mm,
-        title=f"Annual Wellness Visit - {patient['name']}", author=clinic_name)
+        title=f"Annual Wellness Visit - {patient['name']}")
     doc.build(story, onFirstPage=first_page, canvasmaker=canvas_class)
     return buffer.getvalue()

@@ -13,7 +13,7 @@ from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from app import ai_check, speech, voice
 from app.answers import AnswerError, mentions_crisis, parse_answer
 from app.drafts import Drafts
-from app.pdf_report import build_pdf, pretty_date, report_filename
+from app.pdf_report import build_pdf, build_text, pretty_date, report_filename
 from app.questions import MODULES, build_plan, next_question, visit_kind
 from app.stats import Stats
 
@@ -31,7 +31,6 @@ STATIC = ROOT / "app" / "static"
 load_dotenv(ROOT / ".env")
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
-CLINIC_NAME = os.getenv("CLINIC_NAME") or "Meta X Care"
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD") or ""
 SESSION_TTL = 24 * 60 * 60  # seconds of inactivity before a visit is forgotten
 MAX_RECORDING = 3 * 1024 * 1024  # bytes: well over the 25 seconds the page records
@@ -41,7 +40,7 @@ app = FastAPI(title="AI Nurse", docs_url=None, redoc_url=None, openapi_url=None)
 stats = Stats(os.getenv("STATS_DB") or ROOT / "data" / "stats.db")
 
 # Visits in progress are kept in memory and copied to disk next to the stats database.
-# A finished visit is saved as a PDF in REPORTS_DIR.
+# A finished visit is saved in REPORTS_DIR as a PDF, with a plain-text copy beside it.
 drafts = Drafts(stats.path.parent / "drafts")
 sessions = drafts.load()
 lock = threading.Lock()
@@ -67,7 +66,9 @@ class AnswerBody(BaseModel):
 @app.middleware("http")
 async def no_store(request, call_next):
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    # The nurse's files are a few MB and hold nothing about a patient: kept, and checked before reuse.
+    library = request.url.path.startswith(("/static/vendor/", "/static/mia/"))
+    response.headers["Cache-Control"] = "no-cache" if library else "no-store"
     return response
 
 
@@ -98,8 +99,9 @@ def get_session(session_id):
 
 
 def save_report(session):
-    """Writes the finished visit's PDF to REPORTS_DIR. It is never sent to the patient."""
-    content = build_pdf(session["patient"], session["answers"], CLINIC_NAME)
+    """Writes the finished visit's PDF and text to REPORTS_DIR. Neither is sent to the patient."""
+    content = build_pdf(session["patient"], session["answers"])
+    text = build_text(session["patient"], session["answers"])
     path = session.get("report")
     if not path:
         REPORTS_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -109,8 +111,10 @@ def save_report(session):
         while path.exists():
             copy += 1
             path = REPORTS_DIR / f"{name.stem}_{copy}{name.suffix}"
-    path.touch(mode=0o600)
-    path.write_bytes(content)
+    # The PDF goes last: a report is listed once its PDF exists, and by then the text is there too.
+    for target, data in ((path.with_suffix(".txt"), text.encode()), (path, content)):
+        target.touch(mode=0o600)
+        target.write_bytes(data)
     session["report"] = path
     stats.mark_pdf(session["visit_id"])
 
@@ -159,7 +163,6 @@ def state(session_id, session):
     if current:
         current["say"], current["say_choices"] = speech.script(current)
 
-    assistance = answers.get("q1_1", {}).get("values", [])
     dob = date.fromisoformat(patient["dob"])
     return {
         "session_id": session_id,
@@ -170,8 +173,6 @@ def state(session_id, session):
         "visit": visit_kind(answers),
         "progress": progress,
         "crisis": patient["crisis_text"] or answers.get("q2_2_9", {}).get("score", 0) >= 1,
-        "large_text": "Large Print" in assistance,
-        "read_aloud": "Audio Assist" in assistance,
     }
 
 
@@ -363,6 +364,7 @@ def saved_reports():
                 "dob": pretty_date(date.fromisoformat(match["dob"])),
                 "completed": datetime.fromtimestamp(modified).isoformat(timespec="minutes"),
                 "modified": modified,
+                "text": path.with_suffix(".txt").exists(),  # reports saved before text copies have none
             })
     return sorted(reports, key=lambda r: r["modified"], reverse=True)
 
@@ -390,12 +392,21 @@ def admin_download(filename: str):
     return FileResponse(REPORTS_DIR / filename, media_type="application/pdf", filename=filename)
 
 
+@app.get("/api/admin/reports/{filename}/text", dependencies=[Depends(admin_guard)])
+def admin_text(filename: str):
+    """The report as plain text, for pasting into the medical record."""
+    if not any(r["file"] == filename and r["text"] for r in saved_reports()):
+        raise HTTPException(404, "There is no text copy of this report.")
+    return PlainTextResponse((REPORTS_DIR / filename).with_suffix(".txt").read_text(encoding="utf-8"))
+
+
 @app.delete("/api/admin/reports/{filename}", status_code=204, dependencies=[Depends(admin_guard)])
 def admin_delete(filename: str):
     """Removes one finished report for good. The dashboard totals still count it as generated."""
     if not any(r["file"] == filename for r in saved_reports()):
         raise HTTPException(404, "Report not found.")
     (REPORTS_DIR / filename).unlink(missing_ok=True)
+    (REPORTS_DIR / filename).with_suffix(".txt").unlink(missing_ok=True)
 
 
 @app.get("/api/admin/reports.zip", dependencies=[Depends(admin_guard)])
@@ -406,7 +417,10 @@ def admin_download_all():
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for report in reports:
-            archive.write(REPORTS_DIR / report["file"], report["file"])
+            path = REPORTS_DIR / report["file"]
+            archive.write(path, path.name)
+            if report["text"]:
+                archive.write(path.with_suffix(".txt"), path.with_suffix(".txt").name)
     name = f"AWV-reports_{date.today().isoformat()}.zip"
     return Response(buffer.getvalue(), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})

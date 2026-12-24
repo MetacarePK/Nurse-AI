@@ -31,6 +31,7 @@ PHRASES = [
     "Sorry, I didn't catch that.", "Please say just one number.", "Okay, please say it again.",
     "Is that right?", "Take your time.", "I'm listening.", "This is the first question.",
     "Okay.", "Got it.", "You can choose more than one.", "Your responses have been submitted to your care team.",
+    "Please ask a staff member.", "Thank you.",
 ]
 
 
@@ -48,7 +49,7 @@ def available():
 
 def sentences(text):
     """Split the same way as the page, which asks for one sentence at a time."""
-    return [part.strip() for part in re.findall(r"[^.?!]+[.?!]*", text) if part.strip()]
+    return [part.strip() for part in re.findall(r"[^.?!;]+[.?!;]*", text) if part.strip()]
 
 
 def script(question):
@@ -63,14 +64,13 @@ def script(question):
 
 def _every_question():
     """All questions in the script, found by answering so that every branch opens."""
-    scores = {"q1_1_proxy": 1, "q2_1a": 3, "q2_6": 3, "q3_2": 1, "q3_4": 1, "q4_1": 1, "q4_2": 1, "q5_1a": 2,
+    scores = {"q2_1a": 3, "q2_6": 3, "q3_2": 1, "q3_4": 1, "q4_1": 1, "q4_2": 1, "q5_1a": 2,
               "q5_4": 1, "q6_1": 1, "q6_2": 1, "q6_3": 1, "q6_3_opioid": 1, "q6_4": 1}
     for age, sex, visit, tobacco in ((67, "Female", "Yes, this is my first", 2),
                                      (60, "Male", "No, I've had one before", 1)):
         answers = {qid: {"values": [], "score": score} for qid, score in (scores | {"q3_1": tobacco}).items()}
         answers["sex"] = {"values": [sex], "score": 0}
         answers["visit_type"] = {"values": [visit], "score": 0}
-        answers["q1_1"] = {"values": ["Interpreter", "Caregiver Present"], "score": 0}
         yield from build_plan({"age": age}, answers)
 
 
