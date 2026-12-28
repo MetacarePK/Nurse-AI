@@ -1,10 +1,10 @@
 /* Design tokens shared by the patient interview and the staff page. */
 :root {
   /* colour */
-  --teal: #087e8b;          /* primary actions, selected states */
-  --teal-strong: #066573;   /* hover, pressed, text on tint */
-  --teal-tint: #e8f4f5;     /* selected rows, patient replies */
-  --teal-line: #b9dde1;
+  --teal: #3f6f9f;          /* primary actions, selected states: the blue of Mia's scrubs */
+  --teal-strong: #305880;   /* hover, pressed, text on tint */
+  --teal-tint: #ebf2f9;     /* selected rows, patient replies */
+  --teal-line: #c3d6ea;
   --bg: #f7f9fa;
   --surface: #ffffff;
   --ink: #18252d;
@@ -29,7 +29,7 @@
   --fs-small: .8125rem;     /* 13px: smallest text used */
 
   --bubble-mia: #eef3f5;    /* Nurse Mia's messages */
-  --teal-ring: rgba(8, 126, 139, .18);
+  --teal-ring: rgba(63, 111, 159, .18);
 
   --radius: 10px;
   --radius-lg: 14px;

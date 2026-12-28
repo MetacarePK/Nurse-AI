@@ -27,7 +27,7 @@ button:disabled { cursor: default; }
   background: var(--surface);
 }
 @media (min-width: 700px) {
-  body { background: linear-gradient(180deg, #e9f3f4 0%, var(--bg) 60%); background-attachment: fixed; }
+  body { background: linear-gradient(180deg, #e9f0f8 0%, var(--bg) 60%); background-attachment: fixed; }
   .app {
     width: 440px; height: min(920px, calc(100dvh - 48px)); min-height: 520px;
     margin: 24px auto;
@@ -58,7 +58,7 @@ button:disabled { cursor: default; }
 
 .avatar {
   display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%;
-  background: linear-gradient(145deg, #12a0b0, var(--teal) 55%, var(--teal-strong)); color: #fff;
+  background: linear-gradient(145deg, #6f97c4, #305880); color: #fff;
 }
 .avatar-icon { width: 74%; height: 74%; }
 .avatar.sm { width: 32px; height: 32px; }
@@ -326,7 +326,7 @@ select.input {
 .send .icon { width: 22px; height: 22px; stroke-width: 2.4; }
 .send.wide { flex: 1 1 auto; width: auto; height: 48px; padding: 0 28px; border-radius: 999px; }
 .send:active:not(:disabled) { transform: scale(.96); }
-.send:disabled { background: #8fbcc2; }
+.send:disabled { background: #a3bbd6; }
 @media (hover: hover) { .send:hover:not(:disabled) { background: var(--teal-strong); } }
 
 /* The status line is always there, so a message never moves the page. */
@@ -342,7 +342,7 @@ select.input {
 }
 .btn:active:not(:disabled) { transform: scale(.98); }
 .btn.primary { background: var(--teal); color: #fff; }
-.btn.primary:disabled { background: #8fbcc2; }
+.btn.primary:disabled { background: #a3bbd6; }
 .btn.ghost { border-color: var(--teal); background: var(--surface); color: var(--teal-strong); }
 .btn.quiet { background: none; color: var(--muted); }
 .options > .btn { flex: 1 1 160px; }
