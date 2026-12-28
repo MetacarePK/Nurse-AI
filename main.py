@@ -9,7 +9,7 @@ import time
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -244,11 +244,13 @@ def answer(session_id: str, body: AnswerBody):
                 choices, reply = voice.interpret(question, reply or "")
             parsed = parse_answer(question, choices, reply)
         except AnswerError as error:
+            guess = voice.closest(question, body.text or "") if body.spoken else None
             if mentions_crisis(body.text):
                 session["patient"]["crisis_text"] = True
                 drafts.save(session_id, session)
-                return state(session_id, session) | {"error": str(error)}
-            raise HTTPException(422, str(error)) from None
+            elif guess is None:
+                raise HTTPException(422, str(error)) from None
+            return state(session_id, session) | {"error": str(error), "guess": guess}
         if mentions_crisis(body.text):
             session["patient"]["crisis_text"] = True
 
@@ -304,12 +306,16 @@ class SpeechBody(BaseModel):
     text: str = Field(min_length=1, max_length=600)
 
 
+def require_speech():
+    if not speech.available():
+        raise HTTPException(503, "Voice isn't available.")
+
+
 def require_voice(session_id):
     """Speech is only made or understood for a visit in progress."""
     with lock:
         get_session(session_id)
-    if not speech.available():
-        raise HTTPException(503, "Voice isn't available.")
+    require_speech()
 
 
 @app.get("/api/voice")
@@ -327,6 +333,10 @@ def speak_aloud(session_id: str, body: SpeechBody):
 async def hear_reply(session_id: str, request: Request):
     """The words in the recording sent as the request body. The recording is not saved."""
     await run_in_threadpool(require_voice, session_id)
+    return await words_in(request)
+
+
+async def words_in(request: Request):
     audio = bytearray()
     async for chunk in request.stream():
         audio += chunk
@@ -334,6 +344,35 @@ async def hear_reply(session_id: str, request: Request):
             raise HTTPException(413, "That recording is too long.")
     raw = request.headers.get("content-type", "").startswith("audio/pcm")
     return {"text": await run_in_threadpool(mia.transcribe, bytes(audio), raw) if audio else ""}
+
+
+# Mia asks for the name and date of birth aloud, before there is a visit to speak or listen for.
+class DetailBody(BaseModel):
+    field: Literal["name", "dob"]
+    text: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/intake/speech")
+def speak_before_the_visit(body: SpeechBody):
+    """Her questions, and reading a name or birth date back. Only the script's own lines are saved."""
+    require_speech()
+    text = body.text.strip()
+    if len(text) > 200:
+        raise HTTPException(413, "That is too long to say.")
+    return Response(mia.speak(text), media_type="audio/mp4")
+
+
+@app.post("/api/intake/listen")
+async def hear_before_the_visit(request: Request):
+    require_speech()
+    return await words_in(request)
+
+
+@app.post("/api/intake/read")
+def read_detail(body: DetailBody):
+    """The name or birth date in what was heard, or null if it wasn't clear."""
+    read = voice.heard_name if body.field == "name" else voice.heard_date
+    return {"value": read(body.text)}
 
 
 basic = HTTPBasic(auto_error=False)

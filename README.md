@@ -91,8 +91,9 @@ Run a single server process (no `--workers`), because visits are also held in me
 
 ## Two ways to answer
 
-The visit opens on a **Start** button under Mia. The page asks for the microphone once, the patient types their
-name and date of birth, and then the interview runs hands-free: Mia asks each question, listens, and moves on.
+The visit opens on a **Start** button under Mia. The page asks for the microphone once, Mia asks for the
+patient's name and date of birth aloud (they can be spoken or typed, and are confirmed on screen), and then the
+interview runs hands-free: Mia asks each question, listens, and moves on.
 The patient can answer while she is still talking, or tap an answer. **Chat** at the top switches to a quiet text
 chat with the whole conversation (the microphone is off there), and **Video** switches back; no answers are lost.
 If the microphone is refused, the chat opens instead. If the patient asks Mia a question, she says
@@ -112,8 +113,8 @@ background; until then some questions take a few seconds to play. The interview 
 ## The nurse on screen
 
 A real-looking nurse, who is not a real person. She sits and blinks while she listens, and plays a ready-made video
-clip of each line she says. It costs nothing per visit, and nothing is sent anywhere. The screen labels her
-"Virtual Assistant". She is left out on short screens and while the phone keyboard is open.
+clip of each line she says. It costs nothing per visit, and nothing is sent anywhere. The screen does not say
+that she is virtual. She is left out on short screens and while the phone keyboard is open.
 
 - `app/static/mia/idle.mp4`: her sitting quietly. `poster.jpg` is shown while it loads.
 - `app/static/mia/clips/`: one silent clip per line, and `index.json` saying which is which. **These are not made

@@ -360,3 +360,27 @@ def test_request_sent_to_openrouter(monkeypatch):
     assert seen["body"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
     assert seen["headers"]["Authorization"] == "Bearer test"
     assert "Family History" not in str(seen["body"])
+
+
+def test_name_and_birth_date_can_be_spoken_before_the_visit():
+    def read(field, text):
+        return client.post("/api/intake/read", json={"field": field, "text": text}).json()["value"]
+
+    assert read("name", "My name is Jane Doe.") == "Jane Doe"
+    assert read("dob", "April 2nd, nineteen fifty one") == "1951-04-02"
+    assert read("dob", "sometime in spring") is None
+    # the tests run without the voice models
+    assert client.post("/api/intake/speech", json={"text": "What is your full name?"}).status_code == 503
+    assert client.post("/api/intake/listen", content=b"x").status_code == 503
+
+
+def test_a_misheard_choice_waits_for_the_patient_to_say_yes():
+    visit = client.post("/api/session", json={"name": "Mel Heard", "dob": "1950-03-05"}).json()
+    url = f"/api/session/{visit['session_id']}/answer"
+    body = {"question_id": "sex", "text": "mel", "spoken": True}
+    reply = client.post(url, json=body).json()
+    assert reply["question"]["options"][reply["guess"]] == "Male"
+    assert reply["question"]["id"] == "sex" and reply["history"] == []  # nothing recorded yet
+    assert client.post(url, json=body | {"text": "banana"}).status_code == 422
+    client.delete(f"/api/session/{visit['session_id']}")
+

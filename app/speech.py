@@ -31,7 +31,7 @@ PHRASES = [
     "Sorry, I didn't catch that.", "Please say just one number.", "Okay, please say it again.",
     "Is that right?", "Take your time.", "I'm listening.", "This is the first question.",
     "Okay.", "Got it.", "You can choose more than one.", "Your responses have been submitted to your care team.",
-    "Please ask a staff member.", "Thank you.",
+    "Please ask a staff member.", "Thank you.", "What is your full name?", "What is your date of birth?",
 ]
 
 

@@ -2,7 +2,7 @@ import pytest
 
 from app.answers import AnswerError
 from app.questions import build_plan
-from app.voice import interpret
+from app.voice import closest, interpret, heard_date, heard_name
 
 # A patient whose answers open every branch, so each question can be looked up by id.
 PATIENT = {"age": 67}
@@ -65,3 +65,37 @@ def test_vaping_counts_as_tobacco(said, label):
                                           ("one hundred", "100"), ("a hundred and five", "105")])
 def test_spoken_numbers(said, number):
     assert interpret(QUESTIONS["q3_1_years"], said) == (None, number)
+
+
+@pytest.mark.parametrize("said, name", [
+    ("John Smith.", "John Smith"), ("My name is Mary O'Neil.", "Mary O'Neil"),
+    ("Um, it's Anne-Marie Clark", "Anne-Marie Clark"), ("Yes, I'm David, Lee.", "David Lee"),
+    ("Yes.", None), ("Thank you.", None), ("you", None), ("1950", None),
+    ("I would like to talk to somebody about my knee today", None),
+])
+def test_a_spoken_name(said, name):
+    assert heard_name(said) == name
+
+
+@pytest.mark.parametrize("said, born", [
+    ("March 5th, 1950.", "1950-03-05"), ("5 March 1950", "1950-03-05"), ("3/5/1950", "1950-03-05"),
+    ("March fifth, nineteen fifty", "1950-03-05"), ("the twenty first of May nineteen forty two", "1942-05-21"),
+    ("May nineteen nineteen fifty", "1950-05-19"), ("June 2 nineteen oh five", None),
+    ("December 1 nineteen hundred and forty nine", "1949-12-01"), ("I was born on July 4, 1946", "1946-07-04"),
+    ("March 1950", None), ("March 5 50", None), ("February 30 1950", None), ("I'm 76", None),
+    ("I don't remember", None), ("March 5 2090", None),
+])
+def test_a_spoken_birth_date(said, born):
+    assert heard_date(said) == born
+
+
+@pytest.mark.parametrize("said, meant", [
+    ("mil", "Male"), ("Mel.", "Male"), ("mail", "Male"), ("I'm a mel", "Male"), ("femail", "Female"),
+    ("femal", "Female"), ("banana", None), ("not mel", None), ("I don't know", None), ("um", None),
+])
+def test_a_misheard_choice_is_only_suggested(said, meant):
+    labels = ["Female", "Male"]
+    question = {"id": "sex", "type": "single", "options": [{"label": label, "num": None} for label in labels]}
+    found = closest(question, said)
+    assert (None if found is None else labels[found]) == meant
+

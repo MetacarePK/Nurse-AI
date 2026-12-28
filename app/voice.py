@@ -4,6 +4,8 @@ These are fixed rules, not a model. A reply that could mean two things, or that 
 mentions, is rejected so Mia asks again: a wrong clinical answer is worse than a repeated question.
 """
 import re
+from datetime import date
+from difflib import SequenceMatcher
 
 from app.answers import AnswerError
 
@@ -213,3 +215,93 @@ def interpret(question, transcript):
     if choices is None:
         raise AnswerError("Sorry, I didn't catch that.")
     return choices, None
+
+
+# ---------- a misheard choice ----------
+def _sound(phrase):
+    """The consonants of a phrase, which tend to survive when the vowels are misheard: "mel" sounds like "male"."""
+    words = []
+    for word in phrase.split():
+        word = re.sub(r"c(?=[eiy])", "s", word.replace("ph", "f").replace("ck", "k")).replace("c", "k")
+        first = "a" if word[0] in "aeiou" else word[0]
+        words.append(re.sub(r"(.)\1+", r"\1", first + re.sub(r"[aeiouyhw']", "", word[1:])))
+    return " ".join(words)
+
+
+def closest(question, transcript):
+    """The one option a reply that wasn't understood sounds like, or None.
+
+    Only ever a suggestion: the patient has to say yes before it is recorded.
+    """
+    if question["type"] != "single":
+        return None
+    said = normalize(transcript)
+    if NEGATION.search(said) or UNSURE.search(said):
+        return None
+    said = re.sub(r"^(?:(?:um|uh|i'm|i am|it's|it is|i|a|an) )+", "", said)
+    if len(said) < 3 or len(said.split()) > 6:
+        return None
+    phrases = [[normalize(p) for p in [o["label"], *ALIASES.get(o["label"], [])]] for o in question["options"]]
+    sound = _sound(said)
+    alike = [i for i, ways in enumerate(phrases) if len(sound) >= 2 and sound in map(_sound, ways)]
+    if alike:
+        return alike[0] if len(alike) == 1 else None
+    scores = sorted(((max(SequenceMatcher(None, said, p).ratio() for p in ways), i)
+                     for i, ways in enumerate(phrases)), reverse=True)
+    clear = len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.15
+    return scores[0][1] if scores[0][0] >= 0.8 and clear else None
+
+
+# ---------- name and date of birth, asked before the visit ----------
+MONTHS = ("january february march april may june july august september october november december").split()
+ORDINALS = {word: n for n, word in enumerate(
+    "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth "
+    "fifteenth sixteenth seventeenth eighteenth nineteenth twentieth".split(), start=1)} | {"thirtieth": 30}
+# Replies that are not a name, including what speech recognition tends to make of background noise.
+NOT_A_NAME = {"yes", "yeah", "no", "nope", "okay", "ok", "hello", "hi", "you", "thank you", "thanks", "what",
+              "go back", "repeat", "i don't know", "not sure", "bye"}
+
+
+def heard_name(transcript):
+    """The name in a spoken reply, or None if it doesn't sound like one."""
+    said = transcript.replace("’", "'").strip()
+    said = re.sub(r"^(?:(?:um+|uh+|so|well|yes|yeah|sure|okay|ok|hi|hello)\b[,.!]?\s*)+", "", said, flags=re.I)
+    said = re.sub(r"^(?:my (?:full |first and last )?name is|my name's|i am|i'm|it is|it's|this is)\b[,:]?\s*",
+                  "", said, flags=re.I)
+    said = " ".join(re.sub(r"[,.!?;:]", " ", said).split())
+    if (len(said) < 2 or len(said) > 80 or len(said.split()) > 6 or said.lower() in NOT_A_NAME
+            or not all(c.isalpha() or c in " '-" for c in said)):
+        return None
+    return said
+
+
+def heard_date(transcript, today=None):
+    """A spoken date of birth as YYYY-MM-DD, or None unless month, day and four-digit year are all clear.
+
+    A date in figures is read month first, as it is said in the US.
+    """
+    today = today or date.today()
+    said = re.sub(r"[/.,\-]", " ", transcript.lower())
+    said = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", said)
+    said = re.sub(r"\b(twenty|thirty) (first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\b",
+                  lambda m: str((20 if m[1] == "twenty" else 30) + ORDINALS[m[2]]), said)
+    said = re.sub(rf"\b({'|'.join(ORDINALS)})\b", lambda m: str(ORDINALS[m[1]]), said)
+    said = normalize(said)
+    said = re.sub(r"\b2 thousand(?: and)?(?: (\d{1,2})\b)?", lambda m: str(2000 + int(m[1] or 0)), said)
+    said = re.sub(r"\b(19|20) (?:oh|o) (\d)\b", r"\g<1>0\2", said)  # "nineteen oh five"
+    said = re.sub(r"\b(19|20) (\d\d)$", r"\1\2", said)              # "nineteen fifty": the year comes last
+    months = [i for i, month in enumerate(MONTHS, start=1) if re.search(rf"\b{month}\b", said)]
+    numbers = re.findall(r"\d+", said)
+    if len(months) == 1 and len(numbers) == 2:
+        month, (day, year) = months[0], numbers
+    elif not months and len(numbers) == 3:
+        month, day, year = numbers
+    else:
+        return None
+    if len(year) != 4:
+        return None
+    try:
+        born = date(int(year), int(month), int(day))
+    except ValueError:
+        return None
+    return born.isoformat() if born <= today and born.year >= today.year - 120 else None

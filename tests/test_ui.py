@@ -345,7 +345,6 @@ def test_nurse_is_on_screen_and_makes_way_on_a_short_screen(open_page):
     page = open_page()
     page.wait_for_selector(".nurse.ready", timeout=20000)
     assert page.locator(".nurse canvas").is_visible()
-    assert page.locator(".nurse span").inner_text() == "Mia · Virtual Assistant"
     assert page.evaluate("Object.keys(window.Avatar).includes('speaking') && window.Avatar.speaking() === null")
     if page.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E')"):
         page.wait_for_function("!document.querySelector('.nurse video').paused", timeout=10000)

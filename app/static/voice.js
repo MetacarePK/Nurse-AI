@@ -100,9 +100,12 @@ const Voice = (() => {
     return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
   }
 
+  // Before there is a visit (name and date of birth) there is no session to speak or listen for.
+  const route = (session) => (session ? `/api/session/${session}` : "/api/intake");
+
   function sound(session, text) {
     if (!sounds.has(text)) {
-      const request = fetch(`/api/session/${session}/speech`, {
+      const request = fetch(`${route(session)}/speech`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -231,7 +234,7 @@ const Voice = (() => {
 
   /** What the patient said in these samples. */
   async function understand(session, samples, signal) {
-    const response = await fetch(`/api/session/${session}/listen`, {
+    const response = await fetch(`${route(session)}/listen`, {
       method: "POST",
       headers: { "Content-Type": "audio/pcm;rate=16000" },
       body: samples,

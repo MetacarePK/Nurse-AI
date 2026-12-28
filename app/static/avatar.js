@@ -92,9 +92,7 @@ async function load() {
   idle = video("/static/mia/idle.mp4");
   idle.loop = true;
   speaker = video();
-  const label = document.createElement("span");
-  label.textContent = "Mia · Virtual Assistant";
-  box.append(canvas, idle, speaker, label);
+  box.append(canvas, idle, speaker);
   box.hidden = false;
   box.classList.add("ready");
   watch();
