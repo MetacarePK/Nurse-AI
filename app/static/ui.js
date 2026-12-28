@@ -120,6 +120,7 @@ const UI = (() => {
     const root = el("div", "voice");
     const face = root.appendChild(el("div", "voice-face"));
     face.appendChild(avatar());
+    for (let i = 0; i < 5; i += 1) face.appendChild(el("i"));  // the sound wave on the video screen
     const words = root.appendChild(el("div", "voice-words"));
     const status = words.appendChild(el("p", "voice-status"));
     const heard = words.appendChild(el("p", "voice-heard"));

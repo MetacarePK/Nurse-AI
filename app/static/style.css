@@ -120,6 +120,99 @@ button:disabled { cursor: default; }
   .app[data-view="video"] .scroller { flex: 1 1 auto; max-height: none; }
 }
 
+/* ---------- the video screen: she fills it, like a video call ---------- */
+@media (min-height: 621px) {
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) {
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(150px, 1fr) auto auto;
+    width: 100%; height: var(--app-height, 100dvh); max-width: none; margin: 0; border-radius: 0; box-shadow: none;
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .crisis { grid-area: 1 / 1; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .nurse { grid-area: 2 / 1; min-height: 0; height: 100%; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller { grid-area: 3 / 1; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .panel { grid-area: 4 / 1; }
+
+  /* the header floats over her: Back, where we are, and Chat */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .top { grid-area: 2 / 1; align-self: start; background: none; border: 0; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .bar { padding-block: 12px 0; min-height: 60px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .who, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .id h1 { display: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .sub {
+    display: inline-block; max-width: 100%; padding: 8px 16px; border-radius: 999px; vertical-align: middle;
+    background: rgba(255, 255, 255, .9); box-shadow: 0 2px 12px rgba(20, 40, 50, .08); color: var(--ink); font-weight: 700;
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .top:has(#meter[hidden]) .sub { visibility: hidden; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .top .icon-btn, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .view-btn {
+    border: 0; background: rgba(255, 255, 255, .92); color: var(--ink); box-shadow: 0 2px 12px rgba(20, 40, 50, .1);
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { height: 5px; margin: 10px var(--pad) 0; border-radius: 5px; }
+
+  /* a clean sheet under her with one big question */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller {
+    flex: none; max-height: 34dvh; margin-top: -24px; position: relative; z-index: 1;
+    background: var(--surface); border-radius: 26px 26px 0 0; box-shadow: 0 -12px 28px -10px rgba(20, 40, 50, .14);
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller:has(.done) { max-height: 65dvh; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .thread { padding: 18px 0 12px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .record { width: min(100%, 420px); }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .mia .bubble { background: none; padding: 0; color: var(--muted); }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .mia .bubble.q { color: var(--ink); font-size: var(--fs-question); font-weight: 700; line-height: 1.28; letter-spacing: -.01em; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .stack { gap: 6px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .panel { border: 0; box-shadow: none; padding-top: 6px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .options { max-height: min(34dvh, 320px); }
+
+  /* large answers, one under another */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choices:not(.pair) { flex-direction: column; flex-wrap: nowrap; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choice {
+    width: 100%; min-height: 48px; border: 1.5px solid var(--line); border-radius: 16px; color: var(--ink);
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choice[aria-pressed="true"], html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choice:has(input:checked) { border-color: var(--teal); color: #fff; }
+
+  /* a sound wave in place of the status box */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) #voice { order: 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice { justify-content: center; background: none; padding: 0; gap: 12px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face { display: flex; align-items: center; gap: 4px; width: auto; height: 28px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face::before, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face .avatar { display: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i {
+    display: block; width: 4px; height: 26px; border-radius: 4px; background: var(--teal);
+    transform: scaleY(calc(var(--k) * (.6 + var(--level) * .7))); transition: transform .08s linear;
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(1), html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(5) { --k: .4; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(2), html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(4) { --k: .7; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(3) { --k: 1; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice.thinking .voice-face > i { animation: wave .6s ease-in-out infinite alternate; }
+}
+@media (max-width: 600px) and (min-height: 621px) {
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; -webkit-mask-image: none; mask-image: none; }
+}
+@keyframes wave { to { transform: scaleY(.7); opacity: .5; } }
+
+/* wide screens (tablet on its side, computer): her on the left, the question on the right */
+@media (min-width: 900px) and (min-height: 621px) and (orientation: landscape) {
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) {
+    grid-template-columns: min(75dvh, 52vw) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(96px, 1fr) auto minmax(0, .6fr);
+    --pad: clamp(24px, 4vw, 56px);
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .nurse { grid-area: 1 / 1 / -1 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; max-width: none; object-position: 50% 0; -webkit-mask-image: none; mask-image: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .top { grid-area: 1 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .bar { padding-block: 20px 0; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .bar:has(#back:not([hidden])) { padding-left: var(--pad); }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .sub { padding-inline: 0; background: none; box-shadow: none; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .top .icon-btn, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .view-btn { border: 1.5px solid var(--line); box-shadow: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .crisis { grid-area: 2 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller { grid-area: 3 / 2; max-height: none; margin: 0; border-radius: 0; box-shadow: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller:has(.done) { grid-area: 3 / 2 / -1 / 3; max-height: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .panel { grid-area: 4 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .msg.mia { align-self: stretch; justify-content: flex-start; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .stack { align-items: flex-start; text-align: left; width: 100%; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .record { width: 100%; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .thread { padding-bottom: 22px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .mia .bubble.q { font-size: clamp(1.75rem, 2.6vw, 2.25rem); }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .options { max-height: min(50dvh, 460px); }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choice { min-height: 62px; padding-inline: 22px; font-size: 1.1875rem; justify-content: flex-start; text-align: left; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choices.pair .choice { justify-content: center; }
+}
+
 /* ---------- the conversation ---------- */
 .scroller {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
@@ -295,6 +388,7 @@ select.input {
 .voice-status { min-height: 1.5em; font-weight: 700; color: var(--teal-strong); }
 .voice-heard { font-size: var(--fs-support); color: var(--muted); overflow-wrap: anywhere; }
 .voice-heard:empty { display: none; }
+.voice-face > i { display: none; }
 
 /* ---------- small screens ---------- */
 @media (max-width: 699px) {

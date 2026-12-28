@@ -314,6 +314,21 @@ def test_reload_continues_where_the_patient_was(open_page):
     assert "Female" in page.locator(".me .bubble").last.inner_text()
 
 
+def test_chat_from_the_continue_screen_shows_the_conversation(open_page):
+    page = open_page()
+    sign_in(page, "Chat After Reload")
+    pick(page, "Female")
+    page.route("**/api/voice", lambda route: route.fulfill(json={"available": True}))  # so a reload asks first
+    page.evaluate("sessionStorage.setItem('voice', '1'); sessionStorage.setItem('view', 'video')")
+    page.reload()
+    page.get_by_role("button", name="Continue").wait_for()
+    page.click("#viewToggle")
+    page.wait_for_selector(".choices")
+    assert "first Medicare Annual Wellness Visit" in question(page)
+    assert "Female" in page.locator(".me .bubble").last.inner_text()
+    assert not page.problems
+
+
 def test_typed_answer_and_number_validation(open_page):
     page = open_page()
     sign_in(page, "Typed Answers")

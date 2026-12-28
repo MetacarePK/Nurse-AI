@@ -19,6 +19,7 @@ let renderSeq = 0;         // a newer screen replaces one still waiting for Mia'
 let interview = false;     // Mia speaks each question and listens for the answer
 let stage = null;          // Mia's status line and the words heard
 let unconfirmed = "";      // a spoken written answer waiting for "yes"
+let waiting = null;        // a visit behind the Continue button, not yet on screen
 let suggested = null;      // the choice she thinks she misheard, waiting for "yes"
 let answeredAloud = false; // so the screen can show what was recorded
 let misses = 0;            // replies to this question that weren't understood
@@ -228,11 +229,12 @@ let offered = "";  // a name she heard, waiting for "yes"
 
 function speakIntake() {
   if (view !== "video" || !Voice.available() || !Voice.micOn()) return;
+  const thanks = offered && !byHand && intake.step === "dob" ? "Thank you. " : "";  // she checked the name
   offered = "";
   byHand = false;
   silences = 0;
   buildStage();
-  askAloud(intake.step === "confirm" ? `Your date of birth is ${prettyDob()}. Is that right?` : INTAKE_ASKS[intake.step]);
+  askAloud(intake.step === "confirm" ? `Your date of birth is ${prettyDob()}. Is that right?` : thanks + INTAKE_ASKS[intake.step]);
 }
 
 async function askAloud(text) {
@@ -351,7 +353,7 @@ const MIC_OFF = "The microphone is off, so please tap or type your answers.";
 /** The first screen. The tap also lets the browser play sound later. */
 function showStart() {
   intakeShown = false;
-  message(GREETING, ["Tap Start and I'll ask you some questions."]);
+  message(GREETING, ["Annual Wellness Visit"]);
   action("Start", start);
 }
 
@@ -394,6 +396,7 @@ function showContinue(visit) {
   intakeShown = false;
   composer.hidden = true;
   $("send").hidden = true;
+  waiting = visit;
   action("Continue", () => begin(view === "video" && Voice.available(), () => render(visit)));
 }
 
@@ -551,6 +554,7 @@ async function send(payload, row = null) {
 const typingTime = (text) => (view === "video" || interview || calm.matches ? 0 : Math.min(400 + text.length * 5, 800));
 
 async function render(next) {
+  waiting = null;
   if (state && next.error && state.question?.id === next.question?.id) {
     state = next;
     $("crisis").hidden = !next.crisis;
@@ -570,6 +574,7 @@ async function render(next) {
   state = next;
   sessionStorage.setItem("visit", state.session_id);
   if (interview) Voice.stop();
+  const checked = misses > 0 || Boolean(unconfirmed);  // she had to ask again, or ask if it was right
   unconfirmed = "";
   suggested = null;
   misses = 0;
@@ -589,6 +594,8 @@ async function render(next) {
   }
   let recorded = "";
   if (moved && answeredAloud) recorded = state.history[state.history.length - 1].answer;  // shown, not read back
+  // Thanks only after that extra step: said after every answer it sounds mechanical.
+  if (moved && answeredAloud && checked && !spoken.length) spoken.push("Thank you.");
   answeredAloud = false;
 
   if (!q) {
@@ -718,7 +725,7 @@ function renderQuestion(q, spoken, recorded, earlier) {
     };
   }
   // the safety message is heard to the end
-  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "), { barge: !spoken });
+  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "), { barge: !spoken.startsWith("You're") });
   scrollDown(true);
   requestAnimationFrame(() => { scrollDown(true); focusQuestion(); });
 }
@@ -766,6 +773,7 @@ function endLocalVisit() {
   interview = false;
   restore = null;
   state = null;
+  waiting = null;
   intake = { step: "name", name: "", dob: "" };
 }
 
@@ -793,6 +801,10 @@ $("viewToggle").onclick = async () => {
     interview = false;
       Voice.release();  // the chat is quiet, and the microphone is off
     if (intakeShown) { $("voice").replaceChildren(); stage = null; }
+    if (waiting) {
+      sessionStorage.setItem("voice", "");
+      return render(waiting);
+    }
   } else {
     setView("video");
     if ((asking || intakeShown) && Voice.available()) {
@@ -842,7 +854,9 @@ document.addEventListener("visibilitychange", () => {
   if (saved) {
     try {
       const visit = await api(`/api/session/${saved}`);
-      if (sessionStorage.getItem("voice") && visit.question && Voice.available()) return showContinue(visit);
+      if (view === "video" && sessionStorage.getItem("voice") && visit.question && Voice.available()) {
+        return showContinue(visit);
+      }
       return await render(visit);
     } catch { sessionStorage.removeItem("visit"); }
   }
