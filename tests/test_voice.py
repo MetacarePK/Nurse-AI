@@ -99,3 +99,21 @@ def test_a_misheard_choice_is_only_suggested(said, meant):
     found = closest(question, said)
     assert (None if found is None else labels[found]) == meant
 
+
+
+@pytest.mark.parametrize("options, said, meant", [
+    (["Never used", "Former user", "Current user"], "not", 0),
+    (["Not sexually active", "Sexually active, no concerns"], "no", 0),
+    (["Never", "Monthly or less"], "not", 0),
+    (["No", "Yes"], "never", 0),
+])
+def test_no_not_and_never_are_the_same_reply(options, said, meant):
+    question = {"id": "x", "type": "single", "options": [{"label": o, "num": None} for o in options]}
+    assert interpret(question, said) == ([meant], None)
+
+
+def test_a_sentence_that_starts_with_no_is_not_a_bare_no():
+    options = ["Never used", "Former user", "Current user"]
+    question = {"id": "x", "type": "single", "options": [{"label": o, "num": None} for o in options]}
+    with pytest.raises(AnswerError):
+        interpret(question, "no longer smoking")

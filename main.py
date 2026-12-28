@@ -224,6 +224,10 @@ def current_question(session_id, body):
     return session, question
 
 
+# Self-harm: what the AI thinks was meant is never saved without the patient's "yes".
+ALWAYS_CONFIRM = {"q2_2_9"}
+
+
 @app.post("/api/session/{session_id}/answer")
 def answer(session_id: str, body: AnswerBody):
     with lock:
@@ -236,15 +240,30 @@ def answer(session_id: str, body: AnswerBody):
     if question["type"] == "text" and not body.follow_up and 0 < len(text) <= 500:
         follow_ups = ai_check.follow_ups(question, text)
 
+    # A spoken choice the rules can't read is put to the AI: what did the patient mean?
+    meant = None
+    if body.spoken and question["type"] in ("single", "multi") and text:
+        try:
+            voice.interpret(question, text)
+        except AnswerError:
+            meant = ai_check.understand(question, text)
+
     with lock:
         session, question = current_question(session_id, body)
         try:
             choices, reply = body.choices, body.text
             if body.spoken and question["type"] != "text":
-                choices, reply = voice.interpret(question, reply or "")
+                if meant and meant["sure"] and question["id"] not in ALWAYS_CONFIRM:
+                    choices, reply = meant["choices"], None
+                else:
+                    choices, reply = voice.interpret(question, reply or "")
             parsed = parse_answer(question, choices, reply)
         except AnswerError as error:
-            guess = voice.closest(question, body.text or "") if body.spoken else None
+            guess = None
+            if body.spoken and meant and question["type"] == "single":
+                guess = meant["choices"][0]
+            elif body.spoken:
+                guess = voice.closest(question, body.text or "")
             if mentions_crisis(body.text):
                 session["patient"]["crisis_text"] = True
                 drafts.save(session_id, session)

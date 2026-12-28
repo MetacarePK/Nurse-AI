@@ -30,6 +30,11 @@ NO_IDEA = re.compile(
 # The whole reply, to count as zero: "I never counted" is not an answer.
 ZERO = re.compile(r"(none|never|nothing)( at all| smoked)?|(i|i've|i have) never( smoked| did)?|not at all")
 
+# "No", "not" and "never" mean the same when that is the whole reply (and "not" is how "no" is often heard).
+BARE_NO = re.compile(r"(no|not|nope|nah|never|none)( (no|not|never|thanks|thank you))*")
+# Answers a bare "no" means, where "no" inside a longer sentence must not: "no longer smoking".
+BARE_NO_ONLY = {"Never used", "Not sexually active"}
+
 # Other ways of saying an option, keyed by the option's label.
 ALIASES = {
     "No": ["no", "nope", "nah"],
@@ -158,6 +163,11 @@ def _match(question, said):
         index = ["first", "second", "third", "fourth", "fifth", "last"].index(place[1])
         index = len(options) - 1 if place[1] == "last" else index
         return [index] if index < len(options) else None
+    if BARE_NO.fullmatch(said):
+        meant = [i for i, option in enumerate(options) if option["label"] in BARE_NO_ONLY]
+        if meant:
+            return meant
+        said = "no"
     if question["id"] == "visit_type":
         return _visit_type(said)
 

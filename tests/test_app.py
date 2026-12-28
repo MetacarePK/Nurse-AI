@@ -384,3 +384,30 @@ def test_a_misheard_choice_waits_for_the_patient_to_say_yes():
     assert client.post(url, json=body | {"text": "banana"}).status_code == 422
     client.delete(f"/api/session/{visit['session_id']}")
 
+
+
+def test_the_ai_reads_a_reply_the_rules_cannot(monkeypatch):
+    said = {"choices": [1], "sure": True}
+    monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args: said)
+    monkeypatch.setenv("AI_CHECKS", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    visit = client.post("/api/session", json={"name": "Una Sure", "dob": "1950-03-05"}).json()
+    url = f"/api/session/{visit['session_id']}/answer"
+    body = {"question_id": "sex", "text": "the second sort", "spoken": True}
+
+    said["sure"] = False  # not certain: asked about, nothing saved
+    reply = client.post(url, json=body).json()
+    assert reply["guess"] == 1 and reply["history"] == []
+
+    said["sure"] = True
+    assert client.post(url, json=body).json()["history"][0]["answer"] == "Male"
+    client.delete(f"/api/session/{visit['session_id']}")
+
+
+def test_an_ai_answer_that_does_not_fit_is_ignored(monkeypatch):
+    monkeypatch.setenv("AI_CHECKS", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    question = {"type": "single", "text": "?", "options": [{"label": "No"}, {"label": "Yes"}]}
+    for said in ({"choices": [], "sure": True}, {"choices": [0, 1], "sure": True}, {"choices": [7], "sure": True}):
+        monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args, said=said: said)
+        assert main.ai_check.understand(question, "hmm") is None

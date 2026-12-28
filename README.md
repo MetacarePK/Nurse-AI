@@ -133,8 +133,12 @@ When a typed answer misses part of the question (a family member without the con
 once for the rest. The model (GPT-4o mini through OpenRouter) only says which part is missing; the follow-up wording is fixed in `app/ai_check.py`.
 If there is no key, or the call fails, the answer is accepted as typed.
 
-**With the check on, typed answers (including medical and drug use details) are sent to OpenRouter and on to
-the model provider.** Name and date of birth are not added, though a patient may type names into an answer.
+In the voice interview, the model is also asked what a spoken reply to a choice question means when the fixed
+rules in `app/voice.py` can't tell. If it is sure, the answer is saved; if not, Mia asks "Did you say …?" and waits
+for "yes". On the self-harm question she always asks. If there is no key, or the call fails, she asks again.
+
+**With the check on, typed answers, and spoken answers the rules can't read (including medical, sexual health,
+drug use and self-harm details), are sent to OpenRouter and on to the model provider.** Name and date of birth are not added, though a patient may type names into an answer.
 Requests ask for providers that do not collect data. That is not a Business Associate Agreement: real patient
 data needs a signed one with every company that receives it.
 

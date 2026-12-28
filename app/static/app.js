@@ -464,6 +464,7 @@ const ASKING = /^(what|why|how|who|when|where|can|could|do|does|is|are)\b.*\?$|\
 // Every word has to belong to a yes (or a no), so "yes, but..." or a new answer is not taken for one.
 const YES = /^(?=.*\b(yes|yeah|yep|yup|ya|yah|correct|right|sure|send|it is|that['’]?s it)\b)((yes|yeah|yep|yup|ya|yah|correct|right|sure|send|ok|okay|that['’]?s|that|it['’]?s|it|is|very|good|absolutely|please)\b\s*)+$/;
 const NO = /^(?=.*\b(no|nope|nah|not|wrong|incorrect|try again)\b)((no|nope|nah|not|wrong|incorrect|that['’]?s|that|it['’]?s|it|is|right|correct|try|again)\b\s*)+$/;
+const SAY_AGAIN = "Please say it again, or tap an answer.";
 const REPEAT = /^((can you |could you )?(repeat|repeat that|repeat the question|say that again)|pardon)$/;
 
 function heard(words) {
@@ -479,7 +480,7 @@ function heard(words) {
     const choice = suggested;
     suggested = null;
     if (YES.test(said)) { answeredAloud = true; return send({ choices: [choice] }); }
-    if (NO.test(said)) return mia("Sorry, I didn't catch that.");
+    if (NO.test(said)) { notify(SAY_AGAIN, "info"); return mia("Sorry, I didn't catch that."); }
   }
   if (state.question.type !== "text") {
     answeredAloud = true;
@@ -544,6 +545,9 @@ async function send(payload, row = null) {
     }
     // A message with no clip stays on screen, and she says the usual one.
     const reason = window.Avatar?.knows(lastNotice.text) === false ? "Sorry, I didn't catch that." : lastNotice.text;
+    // Not understood is nobody's mistake: say what to do next, without the red warning.
+    if (lastNotice.text === "Sorry, I didn't catch that.") notify(SAY_AGAIN, "info");
+    else if (lastNotice.text === "Please say just one number.") notify(lastNotice.text, "info");
     if (misses <= 2) mia(`${reason} ${question.say_choices}`);
     else mia("");  // keep listening without repeating ourselves
   }
