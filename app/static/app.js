@@ -117,7 +117,7 @@ function setView(next) {
   view = next;
   sessionStorage.setItem("view", view);
   document.querySelector(".app").dataset.view = view;
-  $("viewToggle").textContent = view === "video" ? "Chat" : "Video";
+  $("viewToggle").replaceChildren(UI.icon(view === "video" ? "chat" : "video"), el("span", "", view === "video" ? "Chat" : "Video"));
   $("viewToggle").setAttribute("aria-label", view === "video" ? "Switch to chat" : "Switch to video");
   scrollDown();
 }

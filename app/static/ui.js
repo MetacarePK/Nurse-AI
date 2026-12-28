@@ -8,6 +8,8 @@ const UI = (() => {
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     checkCircle: '<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/>',
     send: '<path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/>',
+    chat: '<path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
+    video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="m15.5 11 5.5-3v8l-5.5-3"/>',
     nurse: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="M6.8 9.4V8.6C6.8 5.5 9 3.2 12 3.2s5.2 2.3 5.2 5.4v.8zM11.5 4.7h1v.8h.8v1h-.8v.8h-1v-.8h-.8v-1h.8z"/><circle cx="12" cy="13" r="3"/><path d="M4.5 21.5c0-3 3-4.6 7.5-4.6s7.5 1.6 7.5 4.6z"/></g>',
   };
 

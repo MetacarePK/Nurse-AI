@@ -29,8 +29,7 @@ button:disabled { cursor: default; }
 @media (min-width: 700px) {
   body { background: linear-gradient(180deg, #e9f3f4 0%, var(--bg) 60%); background-attachment: fixed; }
   .app {
-    --pad: 24px;
-    width: 720px; height: min(820px, calc(100dvh - 48px)); min-height: 520px;
+    width: 440px; height: min(920px, calc(100dvh - 48px)); min-height: 520px;
     margin: 24px auto;
     border-radius: 24px; overflow: hidden; box-shadow: var(--shadow-card);
   }
@@ -94,9 +93,11 @@ button:disabled { cursor: default; }
 
 /* ---------- the two views ---------- */
 .view-btn {
-  flex: none; min-width: 72px; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--teal); border-radius: 999px;
-  background: var(--surface); color: var(--teal-strong); font-size: var(--fs-support); font-weight: 700;
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 72px; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--ink); font-size: var(--fs-support); font-weight: 400;
 }
+.view-btn .icon { width: 18px; height: 18px; color: var(--teal); stroke-width: 1.75; }
 @media (hover: hover) { .view-btn:hover { background: var(--teal-tint); } }
 
 /* Video: Mia fills the screen, with only what she is asking now under her. */
@@ -124,7 +125,6 @@ button:disabled { cursor: default; }
 @media (min-height: 621px) {
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) {
     display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(150px, 1fr) auto auto auto;
-    width: 100%; height: var(--app-height, 100dvh); max-width: none; margin: 0; border-radius: 0; box-shadow: none;
   }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .crisis { grid-area: 1 / 1; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .nurse { grid-area: 2 / 1; min-height: 0; height: 100%; }
@@ -140,7 +140,7 @@ button:disabled { cursor: default; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .top .icon-btn, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .view-btn {
     border: 0; background: rgba(255, 255, 255, .92); color: var(--ink); box-shadow: 0 2px 12px rgba(20, 40, 50, .1);
   }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; height: 5px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; height: 5px; }
 
   /* a clean sheet under her with one big question */
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller {
@@ -182,39 +182,14 @@ button:disabled { cursor: default; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(3) { --k: 1; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice.thinking .voice-face > i { animation: wave .6s ease-in-out infinite alternate; }
 }
-@media (max-width: 600px) and (min-height: 621px) {
+@media (min-width: 700px) and (min-height: 621px) {
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { left: 24px; right: 24px; }
+}
+@media (min-height: 621px) {
+  /* she fills the width of the phone shape */
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; -webkit-mask-image: none; mask-image: none; }
 }
 @keyframes wave { to { transform: scaleY(.7); opacity: .5; } }
-
-/* wide screens (tablet on its side, computer): her on the left, the question on the right */
-@media (min-width: 900px) and (min-height: 621px) and (orientation: landscape) {
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) {
-    grid-template-columns: min(75dvh, 52vw) minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto minmax(96px, auto) auto minmax(0, .6fr);
-    --pad: clamp(24px, 4vw, 56px);
-  }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .nurse { grid-area: 1 / 1 / -1 / 2; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; max-width: none; object-position: 50% 0; -webkit-mask-image: none; mask-image: none; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .top { grid-area: 1 / 2; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .bar { padding-block: 20px 0; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .bar:has(#back:not([hidden])) { padding-left: var(--pad); }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .top .icon-btn, html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .view-btn { border: 1.5px solid var(--line); box-shadow: none; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .crisis { grid-area: 2 / 2; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .voice-slot:not(:empty) { grid-area: 4 / 2; margin: 0; padding-top: 0; border-radius: 0; box-shadow: none; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice { justify-content: flex-start; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller { grid-area: 5 / 2; max-height: none; margin: 0; border-radius: 0; box-shadow: none; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller:has(.done) { grid-area: 3 / 2 / -1 / 3; max-height: none; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .panel { grid-area: 6 / 2; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .msg.mia { align-self: stretch; justify-content: flex-start; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .stack { align-items: flex-start; text-align: left; width: 100%; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .record { width: 100%; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .thread { padding-bottom: 22px; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .mia .bubble.q { font-size: clamp(1.375rem, 1.9vw, 1.625rem); }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .options { max-height: min(50dvh, 460px); }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choice { min-height: 52px; padding-inline: 20px; font-size: var(--fs-body); justify-content: flex-start; text-align: left; }
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .choices.pair .choice { justify-content: center; }
-}
 
 /* ---------- the conversation ---------- */
 .scroller {
