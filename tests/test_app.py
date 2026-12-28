@@ -411,3 +411,24 @@ def test_an_ai_answer_that_does_not_fit_is_ignored(monkeypatch):
     for said in ({"choices": [], "sure": True}, {"choices": [0, 1], "sure": True}, {"choices": [7], "sure": True}):
         monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args, said=said: said)
         assert main.ai_check.understand(question, "hmm") is None
+
+
+def test_the_self_harm_question_always_waits_for_yes(monkeypatch):
+    monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args: {"choices": [0], "sure": True})
+    monkeypatch.setenv("AI_CHECKS", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    visit = client.post("/api/session", json={"name": "Phq Nine", "dob": "1950-03-05"}).json()
+    url = f"/api/session/{visit['session_id']}/answer"
+    state = visit
+    while state["question"]["id"] != "q2_2_9":  # the highest scoring answers open the nine questions
+        question = state["question"]
+        body = {"question_id": question["id"]}
+        if question.get("options"):
+            body["choices"] = [len(question["options"]) - 1]
+        else:
+            body["text"] = "5" if question["type"] == "number" else "something"
+        state = client.post(url, json=body | {"follow_up": bool(question.get("follow_up"))}).json()
+    answered = len(state["history"])
+    reply = client.post(url, json={"question_id": "q2_2_9", "text": "that hasn't been on my mind", "spoken": True}).json()
+    assert reply["guess"] == 0 and len(reply["history"]) == answered
+    client.delete(f"/api/session/{visit['session_id']}")

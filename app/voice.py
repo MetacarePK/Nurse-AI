@@ -30,10 +30,12 @@ NO_IDEA = re.compile(
 # The whole reply, to count as zero: "I never counted" is not an answer.
 ZERO = re.compile(r"(none|never|nothing)( at all| smoked)?|(i|i've|i have) never( smoked| did)?|not at all")
 
-# "No", "not" and "never" mean the same when that is the whole reply (and "not" is how "no" is often heard).
-BARE_NO = re.compile(r"(no|not|nope|nah|never|none)( (no|not|never|thanks|thank you))*")
-# Answers a bare "no" means, where "no" inside a longer sentence must not: "no longer smoking".
-BARE_NO_ONLY = {"Never used", "Not sexually active"}
+# A reply that is nothing but a denial. "No", "not" and "never" mean the same there ("not" is how "no"
+# is often heard). Inside a longer sentence "no" proves nothing: "no but sometimes", "no I need help".
+DENIAL = re.compile(r"(no|nope|nah|never|not|none)( (no|nope|never|not|at all|thanks|thank you))*")
+WEAK_NO = {"no", "nope", "nah"}
+# What a bare "no" also means, though the option's other wordings don't say so.
+ALSO_NO = {"Never used", "Not sexually active"}
 
 # Other ways of saying an option, keyed by the option's label.
 ALIASES = {
@@ -127,12 +129,21 @@ def normalize(text):
     return " ".join(text.split())
 
 
+def _no_means(option):
+    """Whether a plain "no" is a way of choosing this option."""
+    label = normalize(option["label"])
+    return (label == "no" or label.startswith("no ") or "no" in ALIASES.get(option["label"], [])
+            or option["label"] in ALSO_NO)
+
+
 def _yes_or_no(said):
     if UNSURE.search(said):
         return None
     if re.match(r"(no|nope|nah|none|never|not really|not at all|i don't|i do not|i'm not|i am not|"
                 r"i haven't|i have not|i didn't|i did not)\b", said):
-        return None if re.search(r"\b(yes|yeah|but)\b", said) else "no"
+        unclear = (r"\b(yes|yeah|but|sometimes)\b|\bno (problem|worries)\b"
+                   r"|\bi (do|have|am|did|need)\b(?! (not|never|no)\b)")  # "no I do", "no I need help"
+        return None if re.search(unclear, said) else "no"
     if (re.match(r"(yes|yeah|yep|yup|sure|correct|absolutely|definitely)\b", said)
             or said in ("i do", "i am", "i have", "i did", "i do have")):
         return None if re.search(r"\b(no|not|never|but)\b", said) else "yes"
@@ -163,16 +174,19 @@ def _match(question, said):
         index = ["first", "second", "third", "fourth", "fifth", "last"].index(place[1])
         index = len(options) - 1 if place[1] == "last" else index
         return [index] if index < len(options) else None
-    if BARE_NO.fullmatch(said):
-        meant = [i for i, option in enumerate(options) if option["label"] in BARE_NO_ONLY]
-        if meant:
+    multi = question["type"] == "multi"
+    exclusive = question.get("exclusive")
+    if DENIAL.fullmatch(said):
+        if question["id"] == "visit_type":
+            return [1]
+        if exclusive is not None:
+            return [exclusive]
+        meant = [i for i, option in enumerate(options) if _no_means(option)]
+        if len(meant) == 1:
             return meant
-        said = "no"
     if question["id"] == "visit_type":
         return _visit_type(said)
 
-    multi = question["type"] == "multi"
-    exclusive = question.get("exclusive")
     if exclusive is not None and NONE_OF_THEM.fullmatch(said):
         return [exclusive]
     if len(options) == 2 and labels[0].startswith("no") and labels[1].startswith("yes"):
@@ -186,6 +200,8 @@ def _match(question, said):
                      key=lambda pair: len(pair[0]), reverse=True)
     found, rest = set(), said
     for phrase, i in phrases:
+        if phrase in WEAK_NO:
+            continue
         pattern = rf"(?<![\w']){re.escape(phrase)}(?![\w'])"
         if re.search(pattern, rest):
             found.add(i)
@@ -202,7 +218,10 @@ def _match(question, said):
             if all(hits) and len(set().union(*hits)) == 1:
                 found, rest = hits[0], NUMBER.sub("|", said)
 
-    if not found or NEGATION.search(rest) or UNSURE.search(rest):
+    # "no, not at all" and "no, never": the leading "no" agrees with what was found.
+    if found and all(_no_means(options[i]) for i in found):
+        rest = re.sub(r"\b(no|nope|nah)\b", "|", rest)
+    if not found or NEGATION.search(rest) or UNSURE.search(rest) or re.search(r"\bbut\b", rest):
         return None
     if len(found) > 1 and (not multi or exclusive in found):
         return None

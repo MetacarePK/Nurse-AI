@@ -117,3 +117,23 @@ def test_a_sentence_that_starts_with_no_is_not_a_bare_no():
     question = {"id": "x", "type": "single", "options": [{"label": o, "num": None} for o in options]}
     with pytest.raises(AnswerError):
         interpret(question, "no longer smoking")
+
+
+@pytest.mark.parametrize("qid, said", [
+    ("q2_1a", "no but sometimes"), ("q2_1a", "never but lately yes"), ("q2_1a", "no I need help"),
+    ("q2_3", "no problem"), ("q4_1", "no I need help"), ("q5_1a", "no I do"), ("q5_1a", "no but once"),
+    ("q3_2", "no longer"),
+])
+def test_no_inside_a_longer_reply_is_not_taken_for_no(qid, said):
+    with pytest.raises(AnswerError):
+        interpret(QUESTIONS[qid], said)
+
+
+@pytest.mark.parametrize("qid, said, expected", [
+    ("q2_1a", "no, not at all", ["Not at all"]), ("q2_1a", "never", ["Not at all"]),
+    ("q3_2", "no I don't drink", ["Never"]), ("q5_1a", "no I have not fallen", ["No"]),
+    ("q4_1", "not", ["No, completely independent"]),
+])
+def test_a_plain_no_is_still_understood(qid, said, expected):
+    choices, _ = interpret(QUESTIONS[qid], said)
+    assert [QUESTIONS[qid]["options"][i]["label"] for i in choices] == expected
