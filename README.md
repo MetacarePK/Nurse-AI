@@ -74,18 +74,60 @@ If the AI check is on but never asks a follow-up, look for errors with
 
 ```
 ADMIN_PASSWORD=choose-a-password   # required: /admin stays closed without it
-REPORTS_DIR=reports                # where finished PDFs are saved
+PRACTICES=                         # a login for each practice, see above
+REPORTS_DIR=reports                # where finished PDFs are saved, one folder for each practice
 OPENROUTER_API_KEY=                # turns on the AI answer check
 AI_MODEL=openai/gpt-4o-mini        # any OpenRouter model that supports structured outputs
 AI_CHECKS=                         # "off" disables the check even with a key
 ```
+
+## A login for each practice
+
+Add each practice to `.env`, then restart (`docker compose up -d`):
+
+```
+PRACTICES=sunrise:a-long-password,oak-clinic:another-long-password
+```
+
+- **Patients** start at `https://nurse.metacare.one/?practice=sunrise`. Put that link on the practice's tablet.
+- **Front desk staff** sign in at `/admin` with the user `sunrise` and its password. They see, copy and delete
+  only the reports of patients who started from their own link.
+- `admin` still sees every report, including those of patients who used the plain address.
+
+Names are letters, digits and hyphens. Passwords need 8 characters or more, without commas.
+
+## Spanish
+
+The same app speaks Puerto Rican Spanish at `https://nurse.metacare.one/es`, or `/es?practice=sunrise` for a
+practice. There is no language button: open the address for the patient's language.
+
+- **Report:** in English. Answer choices are stored in English; typed or spoken written answers stay as the
+  patient gave them.
+- **Her voice and lips** are recorded ahead (`app/static/mia/es/`), made with `mia-studio` from a Chatterbox
+  voice copied from [OpenSLR 74](https://www.openslr.org/74/) (CC BY-SA 4.0: credit it, and have the licence
+  checked before patients hear it). The server has no Spanish voice, so names and written answers are shown on
+  screen while she asks "¿Es correcto?".
+- **Listening** uses a second, multilingual Whisper model (`small`, set by the `WHISPER_ES_MODEL` build argument).
+  It is slower and uses more memory than the English one: watch both on your server.
+- **Wording** is in `app/spanish.py` (questions), `app/static/i18n.js` (screens) and `app/voice_es.py` (how replies
+  are understood). It is a draft. **Before real patients,** a Puerto Rican Spanish speaker should check it, and the
+  health questionnaires (PHQ, AUDIT-C) should use their official Spanish versions. A changed spoken line needs a
+  new recording and clip.
+
+## On a tablet
+
+The app fills the whole screen of a tablet, upright or on its side.
+
+- **iPad:** open the practice's link in Safari, tap **Share**, then **Add to Home Screen**. Open it from that icon
+  and Safari's bars are gone.
+- **Android:** the browser's bars hide when the patient taps **Start**. **Add to Home screen** also works.
 
 ## What is stored
 
 - `data/drafts/`: half-finished visits, so entering the same name and date of birth continues from the same
   question. Removed when the PDF is saved, or after 24 hours of inactivity. **Contains health information.**
 - `reports/`: one PDF and one text file per finished visit. **These contain patient health information and are not encrypted.**
-- `data/stats.db`: a random visit id, dates and counts. No patient data.
+- `data/stats.db`: a random visit id, the practice, dates and counts. No patient data.
 
 Run a single server process (no `--workers`), because visits are also held in memory.
 
@@ -93,7 +135,9 @@ Run a single server process (no `--workers`), because visits are also held in me
 
 The visit opens on a **Start** button under Mia. The page asks for the microphone once, Mia asks for the
 patient's name and date of birth aloud (they can be spoken or typed, and are confirmed on screen), and then the
-interview runs hands-free: Mia asks each question, listens, and moves on.
+interview runs hands-free: Mia asks each question, listens, and moves on. Tapping a text box stops her
+listening, so the patient can type or correct an answer. When a spoken reply isn't clear she asks "Did you say ...?"
+and records it only after a yes.
 The patient can answer while she is still talking, or tap an answer. **Chat** at the top switches to a quiet text
 chat with the whole conversation (the microphone is off there), and **Video** switches back; no answers are lost.
 If the microphone is refused, the chat opens instead. If the patient asks Mia a question, she says
@@ -106,7 +150,7 @@ Both speech models run on this server, so no audio goes to another company and r
 - **Kokoro** speaks (voice `af_heart`; change with `KOKORO_VOICE`).
 - **Whisper** (`base.en`, through faster-whisper) understands the patient.
 
-The Docker build downloads both (about 500 MB). The app needs up to 2 GB of memory and works best with at least
+The Docker build downloads them, with the Spanish listener (about 1 GB). The app needs up to 2 GB of memory and works best with at least
 2 CPU cores. After the first start it spends several minutes preparing the script's speech in the
 background; until then some questions take a few seconds to play. The interview needs HTTPS.
 

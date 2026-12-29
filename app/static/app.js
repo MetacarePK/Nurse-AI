@@ -3,8 +3,14 @@
 const $ = (id) => document.getElementById(id);
 const scroller = $("scroller"), chat = $("chat"), chips = $("chips"), field = $("field"), notice = $("notice"), composer = $("composer"), panel = $("panel");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
-  "August", "September", "October", "November", "December"];
+const MONTHS = (LANG === "es"
+  ? "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre"
+  : "January February March April May June July August September October November December").split(" ");
+// A visit is kept per language, so opening the other page doesn't show this one's questions.
+const VISIT = LANG === "es" ? "visit-es" : "visit";
+
+// Each practice opens the app with its own link (/?practice=name), so its reports go to its own login.
+const PRACTICE = new URLSearchParams(location.search).get("practice") || "";
 
 let state = null;          // server state once the visit has started
 let intake = { step: "name", name: "", dob: "" };
@@ -20,7 +26,7 @@ let interview = false;     // Mia speaks each question and listens for the answe
 let stage = null;          // Mia's status line and the words heard
 let unconfirmed = "";      // a spoken written answer waiting for "yes"
 let waiting = null;        // a visit behind the Continue button, not yet on screen
-let suggested = null;      // the choice she thinks she misheard, waiting for "yes"
+let suggested = null;      // the choices she thinks were meant, waiting for "yes"
 let answeredAloud = false; // so the screen can show what was recorded
 let misses = 0;            // replies to this question that weren't understood
 let lastChoices = "";      // the choices last read out, so a repeated scale isn't read every time
@@ -85,7 +91,6 @@ function clearComposer() {
   chips.replaceChildren();
   chips.className = "options";
   field.replaceChildren();
-  composer.classList.remove("stacked");
   $("voice").replaceChildren();
   stage = null;
   notify("");
@@ -99,13 +104,13 @@ function clearComposer() {
 }
 
 /** Continue is a round send arrow beside a text box ("icon"), or a wide labelled button ("label"). */
-function setSend(mode, label = "Continue") {
+function setSend(mode, label = t("Continue")) {
   const send = $("send");
   send.hidden = false;
   send.classList.toggle("wide", mode === "label");
   if (mode === "icon") {
     send.replaceChildren(UI.icon("send"));
-    send.setAttribute("aria-label", "Send answer");
+    send.setAttribute("aria-label", t("Send answer"));
   } else {
     send.textContent = label;
     send.removeAttribute("aria-label");
@@ -117,8 +122,8 @@ function setView(next) {
   view = next;
   sessionStorage.setItem("view", view);
   document.querySelector(".app").dataset.view = view;
-  $("viewToggle").replaceChildren(UI.icon(view === "video" ? "chat" : "video"), el("span", "", view === "video" ? "Chat" : "Video"));
-  $("viewToggle").setAttribute("aria-label", view === "video" ? "Switch to chat" : "Switch to video");
+  $("viewToggle").replaceChildren(UI.icon(view === "video" ? "chat" : "video"), el("span", "", t(view === "video" ? "Chat" : "Video")));
+  $("viewToggle").setAttribute("aria-label", t(view === "video" ? "Switch to chat" : "Switch to video"));
   scrollDown();
 }
 setView(view);
@@ -126,7 +131,7 @@ setView(view);
 /** Header and banners for a screen that is not a question. */
 function resetChrome() {
   $("meter").hidden = $("crisis").hidden = $("back").hidden = true;
-  $("progressLabel").textContent = "Annual Wellness Visit";
+  $("progressLabel").textContent = t("Annual Wellness Visit");
   $("sectionName").textContent = "";
   document.body.classList.remove("interview");
 }
@@ -149,7 +154,7 @@ async function api(path, options = {}) {
   if (response.status === 204) return null;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(typeof data.detail === "string" ? data.detail : "Something went wrong. Please try again.");
+    const error = new Error(fromServer(typeof data.detail === "string" ? data.detail : "Something went wrong. Please try again."));
     error.status = response.status;
     throw error;
   }
@@ -170,11 +175,16 @@ function message(title, lines, hint = "", append = false) {
 }
 
 /* ---------- name and date of birth (required) ---------- */
-const GREETING = "Hello, I'm Nurse Mia.";
-const prettyDob = () => { const [y, m, d] = intake.dob.split("-"); return `${MONTHS[m - 1]} ${+d}, ${y}`; };
+const GREETING = t("Hello, I'm Nurse Mia.");
+const prettyDob = () => {
+  const [y, m, d] = intake.dob.split("-");
+  return LANG === "es" ? `${+d} de ${MONTHS[m - 1]} de ${y}` : `${MONTHS[m - 1]} ${+d}, ${y}`;
+};
 
-/** The conversation so far, rebuilt for the current step: each answer stays on screen as a reply. */
-function showIntake() {
+/** The conversation so far, rebuilt for the current step: each answer stays on screen as a reply.
+    With `typing`, the patient chose to correct something by hand, so Mia stays quiet. */
+function showIntake(typing = false) {
+  if (typing) Voice.stop();
   clearComposer();
   chat.replaceChildren();
   resetChrome();
@@ -183,10 +193,10 @@ function showIntake() {
   const earlier = (...nodes) => { chat.append(...nodes); still(); };
 
   if (intake.step === "name") {
-    const { root } = UI.ask("What is your full name?", { lead: [GREETING] });
+    const { root } = UI.ask(t("What is your full name?"), { lead: [GREETING] });
     chat.appendChild(root);
     setSend("icon");
-    const input = UI.textBox({ label: "Full name", placeholder: "Type your full name", kind: "line", value: intake.name, maxLength: 80 });
+    const input = UI.textBox({ label: t("Full name"), placeholder: t("Type your full name"), kind: "line", value: intake.name, maxLength: 80 });
     input.autocapitalize = "words";
     input.spellcheck = false;
     field.appendChild(input);
@@ -197,30 +207,32 @@ function showIntake() {
       }
       if (name.length < 2 || !/\p{L}/u.test(name) || /\d/.test(name)) {
         input.setAttribute("aria-invalid", "true");
-        notify("Enter your full name using letters.");
+        notify(t("Enter your full name using letters."));
         input.focus();
         return;
       }
-      intake = { ...intake, name, step: "dob" };
+      intake = { ...intake, name, step: intake.dob ? "confirm" : "dob" };  // corrected: straight back
       showIntake();
     };
     input.addEventListener("input", () => { input.removeAttribute("aria-invalid"); if (lastNotice.kind === "error") notify(""); });
     enterToSend(input);
   } else if (intake.step === "dob") {
-    earlier(UI.say([GREETING, "What is your full name?"]).root, UI.reply(intake.name));
-    const { root } = UI.ask("What is your date of birth?", { lead: [`Nice to meet you, ${first}.`] });
+    earlier(UI.say([GREETING, t("What is your full name?")]).root, UI.reply(intake.name));
+    const { root } = UI.ask(t("What is your date of birth?"), {
+      lead: [t("Nice to meet you, {name}.", { name: first })], hint: t("Month, day, year. For example 03/14/1948"),
+    });
     chat.appendChild(root);
-    showDobPicker();
+    showDobBox();
   } else {
     earlier(
-      UI.say([GREETING, "What is your full name?"]).root, UI.reply(intake.name),
-      UI.say([`Nice to meet you, ${first}.`, "What is your date of birth?"]).root, UI.reply(prettyDob()),
+      UI.say([GREETING, t("What is your full name?")]).root, UI.reply(intake.name),
+      UI.say([t("Nice to meet you, {name}.", { name: first }), t("What is your date of birth?")]).root, UI.reply(prettyDob()),
     );
     showConfirm();
   }
   focusQuestion();
   scrollDown(true);
-  speakIntake();
+  if (!typing) speakIntake();
 }
 
 /* In the video view Mia asks for these aloud, and the patient can answer by speaking or typing. */
@@ -229,32 +241,34 @@ let offered = "";  // a name she heard, waiting for "yes"
 
 function speakIntake() {
   if (view !== "video" || !Voice.available() || !Voice.micOn()) return;
-  const thanks = offered && !byHand && intake.step === "dob" ? "Thank you. " : "";  // she checked the name
+  const thanks = offered && !byHand && intake.step === "dob" ? t("Thank you. ") : "";  // she checked the name
   offered = "";
   byHand = false;
   silences = 0;
   buildStage();
-  askAloud(intake.step === "confirm" ? `Your date of birth is ${prettyDob()}. Is that right?` : thanks + INTAKE_ASKS[intake.step]);
+  askAloud(intake.step === "confirm" ? t("Your date of birth is {date}. Is that right?", { date: prettyDob() })
+    : thanks + t(INTAKE_ASKS[intake.step]));
 }
 
 async function askAloud(text) {
   const current = stage;
   if (!current) return;
-  if (text) setPhase("speaking", "Mia is speaking…");
+  if (text) setPhase("speaking", t("Mia is speaking…"));
   let words;
   try {
     words = await Voice.converse(null, text, {
       ...onStage(),
+      listening: () => setPhase("listening", t(intake.step === "confirm" ? "Listening…" : "Listening… or type below")),
       barge: true,
-      quiet: () => { silences += 1; if (silences === 2) askAloud("Take your time. I'm listening."); },
+      quiet: () => { silences += 1; if (silences === 2) askAloud(t("Take your time. I'm listening.")); },
       guess: false,  // names and dates have pauses in them
     });
   } catch {
-    if (stage === current) setPhase("idle", "I couldn't hear that. Please type it.");
+    if (stage === current) setPhase("idle", t("I couldn't hear that. Please type it."));
     return;
   }
   if (stage !== current) return;  // the screen has moved on
-  if (byHand) return setPhase("idle", "Tap or type your answer.");
+  if (byHand) return setPhase("idle", t("Tap or type your answer."));
   if (words === null) return;
   if (words) intakeHeard(words);
   else askAloud("");  // only noise
@@ -262,34 +276,34 @@ async function askAloud(text) {
 
 async function intakeHeard(words) {
   const current = stage;
-  stage.heard.textContent = `You said: “${words}”`;
-  setPhase("thinking", "One moment…");
-  const said = words.toLowerCase().replace(/[.!?,]/g, "").trim();
-  if (REPEAT.test(said)) return askAloud(INTAKE_ASKS[intake.step]);
-  if (ASKING.test(words.trim())) return askAloud("Please ask a staff member.");
+  stage.heard.textContent = t("You said: “{words}”", { words });
+  setPhase("thinking", t("One moment…"));
+  const said = fold(words.toLowerCase()).replace(/[.!?,]/g, "").trim();
+  if (WORDS.repeat.test(said)) return askAloud(t(INTAKE_ASKS[intake.step]));
+  if (WORDS.asking.test(fold(words.trim()))) return askAloud(t("Please ask a staff member."));
   if (intake.step === "confirm") {
-    if (YES.test(said)) return begin(true, createVisit);
-    if (NO.test(said)) { intake.step = "dob"; return showIntake(); }  // the name was already confirmed
-    return askAloud("Sorry, I didn't catch that.");
+    if (WORDS.yes.test(said)) return begin(true, createVisit);
+    if (WORDS.no.test(said)) { intake.step = "dob"; return showIntake(); }  // the name was already confirmed
+    return askAloud(t("Sorry, I didn't catch that."));
   }
   const input = field.querySelector("input");
-  if (offered && YES.test(said)) { input.value = offered; return submit(); }
-  if (offered && NO.test(said)) {
+  if (offered && WORDS.yes.test(said)) { input.value = offered; return submit(); }
+  if (offered && WORDS.no.test(said)) {
     offered = input.value = "";
-    return askAloud("Sorry, I didn't catch that.");
+    return askAloud(t("Sorry, I didn't catch that."));
   }
   let value = null;
   try {
-    value = (await api("/api/intake/read", { method: "POST", body: { field: intake.step, text: words } })).value;
+    value = (await api("/api/intake/read", { method: "POST", body: { field: intake.step, text: words, lang: LANG } })).value;
   } catch { /* asked again below */ }
   if (stage !== current || byHand) return;
-  if (!value) return askAloud("Sorry, I didn't catch that.");
+  if (!value) return askAloud(t("Sorry, I didn't catch that."));
   if (intake.step === "dob") {
     intake = { ...intake, dob: value, step: "confirm" };
     return showIntake();  // shown with the name, and she asks if it is right
   }
   offered = input.value = value;
-  askAloud(`Did you say ${value}? Is that right?`);
+  askAloud(t("Did you say {words}? Is that right?", { words: value }));
 }
 
 /** Enter sends a written answer; Shift+Enter starts a new line. */
@@ -302,65 +316,94 @@ function enterToSend(input) {
   });
 }
 
-function showDobPicker() {
-  composer.classList.add("stacked");
-  setSend("label");
-  const pad = (n) => String(n).padStart(2, "0");
-  const thisYear = new Date().getFullYear();
-  const month = UI.select("Month", MONTHS.map((m, i) => [pad(i + 1), m]));
-  const day = UI.select("Day", Array.from({ length: 31 }, (_, i) => [pad(i + 1), i + 1]));
-  const year = UI.textBox({ label: "Year", placeholder: "Year", kind: "number", maxLength: 4 });
-  year.inputMode = "numeric";
-  field.append(month, day, year);
-  if (intake.dob) {
-    const [y, m, d] = intake.dob.split("-");
-    [year.value, month.value, day.value] = [y, m, d];
+/** Puts the slashes into a date as it is typed: a phone's number pad has none. */
+function spaced(text) {
+  const parts = [""];
+  for (const key of text) {
+    const i = parts.length - 1;
+    if (/\d/.test(key)) {
+      if (i < 2 && parts[i].length === 2) parts.push(key);
+      else if (i < 2 || parts[i].length < 4) parts[i] += key;
+      // No month starts with 2 to 9, and no day with 4 to 9, so that digit is the whole number.
+      const last = parts.length - 1;
+      if (parts[last].length === 1 && ((last === 0 && key > "1") || (last === 1 && key > "3"))) parts[last] = `0${key}`;
+    } else if (i < 2 && parts[i]) {
+      parts[i] = parts[i].padStart(2, "0");
+      parts.push("");
+    }
   }
-  enterToSend(year);
+  return parts.join("/");
+}
+
+/** One box for the whole date, typed with the number pad. */
+function showDobBox() {
+  setSend("icon");
+  const [y, m, d] = intake.dob.split("-");
+  const input = UI.textBox({
+    label: t("Date of birth"), placeholder: t("MM/DD/YYYY"), kind: "line", value: intake.dob ? `${m}/${d}/${y}` : "",
+    maxLength: 10,
+  });
+  input.inputMode = "numeric";
+  input.addEventListener("input", (event) => {
+    // Left alone while deleting, or a slash could never be rubbed out.
+    if (!event.inputType?.startsWith("delete")) input.value = spaced(input.value);
+    input.removeAttribute("aria-invalid");
+    if (lastNotice.kind === "error") notify("");
+  });
+  field.appendChild(input);
+  enterToSend(input);
 
   submit = () => {
-    const bad = (text, control) => { notify(text); control.focus(); };
-    if (!month.value) return bad("Choose the month you were born.", month);
-    if (!day.value) return bad("Choose the day you were born.", day);
-    if (!/^\d{4}$/.test(year.value.trim())) return bad("Enter your birth year, for example 1950.", year);
-    const date = new Date(+year.value, month.value - 1, +day.value);
-    if (date.getDate() !== +day.value || date > new Date() || +year.value < thisYear - 120) {
-      return bad("That date doesn't look right. Please check it.", day);
+    const bad = (text) => { input.setAttribute("aria-invalid", "true"); notify(text); input.focus(); };
+    const typed = input.value.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!typed) return bad(t("Enter month, day and year, for example 03/14/1948."));
+    const [, month, day, year] = typed;
+    const date = new Date(+year, month - 1, +day);
+    if (date.getMonth() !== month - 1 || date.getDate() !== +day || date > new Date()
+        || +year < new Date().getFullYear() - 120) {
+      return bad(t("That date doesn't look right. Please check it."));
     }
-    intake = { ...intake, dob: `${year.value.trim()}-${month.value}-${day.value}`, step: "confirm" };
+    intake = { ...intake, dob: `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`, step: "confirm" };
     showIntake();
   };
 }
 
 function showConfirm() {
   const first = intake.name.split(" ")[0];
-  const { root } = UI.ask("Please check your details.", { lead: [`Thank you, ${first}.`] });
-  root.querySelector(".stack").appendChild(UI.detailsCard([["Name", intake.name], ["Date of birth", prettyDob()]]));
+  const { root } = UI.ask(t("Please check your details."), { lead: [t("Thank you, {name}.", { name: first })] });
+  root.querySelector(".stack").appendChild(UI.detailsCard([[t("Name"), intake.name], [t("Date of birth"), prettyDob()]]));
   chat.appendChild(root);
   composer.hidden = true;
   $("send").hidden = true;  // these buttons are the answers
-  const edit = () => { intake.step = "name"; showIntake(); };
-  action("Start interview", () => begin(view === "video" && Voice.available(), createVisit));
-  action("Edit details", edit, "quiet");
+  const edit = (step) => {
+    intake.step = step;
+    showIntake(true);
+    field.querySelector("input").focus();  // inside the tap, so a phone opens its keyboard
+  };
+  action(t("Start interview"), () => begin(view === "video" && Voice.available(), createVisit));
+  action(t("Edit name"), () => edit("name"), "ghost half");
+  action(t("Edit date of birth"), () => edit("dob"), "ghost half");
 }
 
-const createVisit = () => run(() => api("/api/session", { method: "POST", body: { name: intake.name, dob: intake.dob } }));
+const createVisit = () => run(() => api("/api/session", {
+  method: "POST", body: { name: intake.name, dob: intake.dob, practice: PRACTICE, lang: LANG },
+}));
 
 /* ---------- starting ---------- */
 
-const MIC_OFF = "The microphone is off, so please tap or type your answers.";
+const MIC_OFF = t("The microphone is off, so please tap or type your answers.");
 
 /** The first screen. The tap also lets the browser play sound later. */
 function showStart() {
   intakeShown = false;
-  message(GREETING, ["Annual Wellness Visit"]);
-  action("Start", start);
+  message(GREETING, [t("Annual Wellness Visit")]);
+  action(t("Start"), start);
 }
 
 /** Asks for the microphone if it is needed. If it is refused the visit carries on as a chat. */
 async function allowMicrophone(append) {
   if (Voice.micOn()) return true;
-  message("Allow your microphone", ["Choose Allow when your browser asks."], "", append);
+  message(t("Allow your microphone"), [t("Choose Allow when your browser asks.")], "", append);
   try {
     await Voice.enable();
     return true;
@@ -370,7 +413,17 @@ async function allowMicrophone(append) {
   }
 }
 
+/** Uses the whole of an Android tablet. An iPad will not allow typing in this mode: there, the page is
+    added to the Home Screen instead. */
+function fillScreen() {
+  const tablet = matchMedia("(pointer: coarse) and (min-width: 600px) and (min-height: 600px)").matches;
+  if (tablet && /Android/.test(navigator.userAgent) && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+}
+
 async function start() {
+  fillScreen();
   Voice.unlock();  // while the tap still counts
   const refused = view === "video" && Voice.available() && !(await allowMicrophone(false));
   showIntake();
@@ -379,6 +432,7 @@ async function start() {
 
 /** Starts or continues a visit. */
 async function begin(aloud, open) {
+  fillScreen();
   Voice.unlock();  // while the tap still counts
   const refused = aloud && !(await allowMicrophone(true));
   interview = aloud && !refused;
@@ -397,7 +451,7 @@ function showContinue(visit) {
   composer.hidden = true;
   $("send").hidden = true;
   waiting = visit;
-  action("Continue", () => begin(view === "video" && Voice.available(), () => render(visit)));
+  action(t("Continue"), () => begin(view === "video" && Voice.available(), () => render(visit)));
 }
 
 /* ---------- voice interview ---------- */
@@ -412,10 +466,10 @@ const showLevel = (level) => stage?.root.style.setProperty("--level", level.toFi
 const onStage = () => ({
   level: showLevel,
   ignore: () => byHand,
-  speaking: () => setPhase("speaking", "Mia is speaking…"),
-  listening: () => setPhase("listening", "Listening…"),
-  speech: () => setPhase("listening", "I'm hearing you…"),
-  thinking: () => setPhase("thinking", "One moment…"),
+  speaking: () => setPhase("speaking", t("Mia is speaking…")),
+  listening: () => setPhase("listening", t("Listening…")),
+  speech: () => setPhase("listening", t("I'm hearing you…")),
+  thinking: () => setPhase("thinking", t("One moment…")),
 });
 
 function buildStage() {
@@ -435,71 +489,112 @@ async function mia(text, { barge = true } = {}) {
   const current = stage;
   if (!current) return;
   if (text) {
-    setPhase("speaking", "Mia is speaking…");
+    setPhase("speaking", t("Mia is speaking…"));
     Voice.prefetch(state.session_id, text);
   }
   let words;
+  let unsure = false;  // said over her, in words she was saying too
   try {
     words = await Voice.converse(state.session_id, text, {
       ...onStage(),
       barge,
-      quiet: () => { silences += 1; if (silences === 2) mia("Take your time. I'm listening."); },
+      // Not while she is asking "is that right?": her own "yes" must never confirm anything.
+      answers: (said) => suggested === null && optionSaid(said) !== null,
+      unsure: () => { unsure = true; },
+      quiet: () => { silences += 1; if (silences === 2) mia(t("Take your time. I'm listening.")); },
       guess: state.question.type !== "text",  // names and medicines pause too often to guess early
     });
   } catch {
-    if (!Voice.micOn()) return setPhase("idle", "The microphone stopped. Please reload the page.");
-    setPhase("idle", "I couldn't hear that. Trying again…");
+    if (!Voice.micOn()) return setPhase("idle", t("The microphone stopped. Please reload the page."));
+    setPhase("idle", t("I couldn't hear that. Trying again…"));
     setTimeout(() => { if (stage === current && interview) mia(""); }, 2000);
     return;
   }
-  if (byHand && stage === current) return setPhase("idle", "Tap or type your answer.");  // typed meanwhile
+  if (byHand && stage === current) return setPhase("idle", t("Tap or type your answer."));  // typed meanwhile
   if (words === null) return;  // something else took over
-  if (words) heard(words);
+  if (words) heard(words, unsure);
   else mia("");  // only noise
 }
 
-// The patient is asking Mia something. She only asks the set questions.
-const ASKING = /^(what|why|how|who|when|where|can|could|do|does|is|are)\b.*\?$|\b(what does (that|this|it) mean|what do you mean|i don'?t understand|i do not understand|can you explain)\b/i;
+const plain = (text) => fold(text.toLowerCase()).replace(/–/g, LANG === "es" ? " a " : " to ")
+  .replace(/\+/g, LANG === "es" ? " o mas" : " or more")
+  .replace(/[^a-z0-9' ]+/g, " ").trim().replace(/\s+/g, " ");
 
-// Every word has to belong to a yes (or a no), so "yes, but..." or a new answer is not taken for one.
-const YES = /^(?=.*\b(yes|yeah|yep|yup|ya|yah|correct|right|sure|send|it is|that['’]?s it)\b)((yes|yeah|yep|yup|ya|yah|correct|right|sure|send|ok|okay|that['’]?s|that|it['’]?s|it|is|very|good|absolutely|please)\b\s*)+$/;
-const NO = /^(?=.*\b(no|nope|nah|not|wrong|incorrect|try again)\b)((no|nope|nah|not|wrong|incorrect|that['’]?s|that|it['’]?s|it|is|right|correct|try|again)\b\s*)+$/;
-const SAY_AGAIN = "Please say it again, or tap an answer.";
-const REPEAT = /^((can you |could you )?(repeat|repeat that|repeat the question|say that again)|pardon)$/;
+/** The option whose own words these are, or null. */
+function optionSaid(words) {
+  const said = plain(words).replace(/^(yeah|yep|yup)$/, "yes").replace(/^(nope|nah)$/, "no");
+  const found = (state.question?.options || []).findIndex((label) => plain(label) === said);
+  return found < 0 ? null : found;
+}
 
-function heard(words) {
-  stage.heard.textContent = `You said: “${words}”`;
-  setPhase("thinking", "One moment…");
-  const said = words.toLowerCase().replace(/[.!?,]/g, "").trim();
-  if (/^(go back|previous question)$/.test(said)) return $("back").hidden ? mia("This is the first question.") : $("back").click();
-  if (REPEAT.test(said)) {
+/** Asks before recording what she is not sure of. */
+function doYouMean(choices) {
+  suggested = choices;
+  const meant = choices.map((i) => state.question.options[i]).join(t(" and "));
+  notify(t("Did you mean “{choice}”? Say yes or no.", { choice: meant }), "info");
+  mia(t("Did you say {words}? Is that right?", { words: meant.replace(/[.?!;]/g, "") }));
+}
+
+const SAY_AGAIN = t("Please say it again, or tap an answer.");
+const SAFETY = t("You're not alone. Please tell a staff member now. You can also call or text 9 8 8.");
+
+/** For words that are not sent as an answer. True if they have just brought up the safety message. */
+async function warned(words) {
+  if (state.crisis) return false;  // already on screen
+  try {
+    const { crisis } = await api(`/api/session/${state.session_id}/said`, { method: "POST", body: { text: words } });
+    if (!crisis) return false;
+  } catch {
+    return false;  // the interview carries on; sending the answer checks them again
+  }
+  state.crisis = true;
+  $("crisis").hidden = false;
+  return true;
+}
+
+async function heard(words, unsure = false) {
+  stage.heard.textContent = t("You said: “{words}”", { words });
+  setPhase("thinking", t("One moment…"));
+  const said = fold(words.toLowerCase()).replace(/[.!?,]/g, "").trim();
+  if (WORDS.back.test(said)) return $("back").hidden ? mia(t("This is the first question.")) : $("back").click();
+  if (WORDS.repeat.test(said)) {
     return mia(questionSpeech(state.question, true));
   }
-  if (ASKING.test(words.trim())) return mia("Please ask a staff member.");
+  const asking = WORDS.asking.test(fold(words.trim()));
+  let warning = "";
+  if (asking || state.question.type === "text") {
+    const current = stage;
+    if (await warned(words)) warning = `${SAFETY} `;
+    if (stage !== current) return;  // the screen has moved on
+  }
+  if (asking) return mia(`${warning}${t("Please ask a staff member.")}`, { barge: !warning });
   if (suggested !== null) {
-    const choice = suggested;
+    const choices = suggested;
     suggested = null;
-    if (YES.test(said)) { answeredAloud = true; return send({ choices: [choice] }); }
-    if (NO.test(said)) { notify(SAY_AGAIN, "info"); return mia("Sorry, I didn't catch that."); }
+    if (WORDS.yes.test(said)) { answeredAloud = true; return send({ choices }); }
+    if (WORDS.no.test(said)) { notify(SAY_AGAIN, "info"); return mia(t("Sorry, I didn't catch that.")); }
   }
   if (state.question.type !== "text") {
+    if (unsure) return doYouMean([optionSaid(words)]);
     answeredAloud = true;
     return send({ text: words, spoken: true });
   }
   // Written answers are checked first: names and medicines are easy to mishear.
   const input = field.querySelector("input, textarea");
-  if (unconfirmed && YES.test(said)) {
+  if (unconfirmed && WORDS.yes.test(said)) {
     answeredAloud = true;
     return send({ text: input.value.trim() || unconfirmed });
   }
-  if (unconfirmed && NO.test(said)) {
+  if (unconfirmed && WORDS.no.test(said)) {
     unconfirmed = input.value = "";
-    return mia("Sorry, I didn't catch that.");
+    return mia(t("Sorry, I didn't catch that."));
   }
   unconfirmed = input.value = words.slice(0, 500);
   input.dispatchEvent(new Event("input"));
   // read back to them; a very long reply is only shown
-  mia(unconfirmed.length <= 200 ? `You said: ${unconfirmed.replace(/[.?!\s]+$/, "")}. Is that right?` : "Is that right?");
+  const readBack = unconfirmed.length <= 200
+    ? t("You said: {words}. Is that right?", { words: unconfirmed.replace(/[.?!\s]+$/, "") }) : t("Is that right?");
+  mia(`${warning}${readBack}`, { barge: !warning });
 }
 
 /* ---------- sending answers ---------- */
@@ -514,7 +609,7 @@ async function run(request, label = "") {
   } catch (error) {
     if (error.status === 404 && state) { reset(); notify(error.message); }
     else if (error.status === 409 && state) next = await api(`/api/session/${state.session_id}`);
-    else notify(error.message || "Connection problem. Please try again.");
+    else notify(error.message || t("Connection problem. Please try again."));
   }
   busy = false;
   setBusy(false);
@@ -530,24 +625,20 @@ async function send(payload, row = null) {
   await run(() => api(`/api/session/${state.session_id}/answer`, {
     method: "POST",
     body: { question_id: question.id, follow_up: Boolean(question.follow_up), ...payload },
-  }), "Saving…");
+  }), t("Saving…"));
   row?.classList.remove("loading");
   row?.setAttribute("aria-pressed", "false");
   // Still on the same question with a message: the spoken reply wasn't understood.
   if (interview && payload.spoken && state?.question?.id === question.id && lastNotice.kind === "error") {
     answeredAloud = false;
     misses += 1;
-    if (state.guess != null) {  // it sounded like one of the choices: ask, don't assume
-      suggested = state.guess;
-      const meant = `Did you mean “${state.question.options[suggested]}”? Say yes or no.`;
-      notify(meant, "info");
-      return mia(`Did you say ${state.question.options[suggested]}? Is that right?`);
-    }
+    if (state.guess != null) return doYouMean([].concat(state.guess));  // ask, don't assume
     // A message with no clip stays on screen, and she says the usual one.
-    const reason = window.Avatar?.knows(lastNotice.text) === false ? "Sorry, I didn't catch that." : lastNotice.text;
+    const sorry = t("Sorry, I didn't catch that.");
+    const reason = window.Avatar?.knows(lastNotice.text) === false ? sorry : lastNotice.text;
     // Not understood is nobody's mistake: say what to do next, without the red warning.
-    if (lastNotice.text === "Sorry, I didn't catch that.") notify(SAY_AGAIN, "info");
-    else if (lastNotice.text === "Please say just one number.") notify(lastNotice.text, "info");
+    if (lastNotice.text === sorry) notify(SAY_AGAIN, "info");
+    else if (lastNotice.text === t("Please say just one number.")) notify(lastNotice.text, "info");
     if (misses <= 2) mia(`${reason} ${question.say_choices}`);
     else mia("");  // keep listening without repeating ourselves
   }
@@ -562,7 +653,7 @@ async function render(next) {
   if (state && next.error && state.question?.id === next.question?.id) {
     state = next;
     $("crisis").hidden = !next.crisis;
-    notify(next.error);
+    notify(fromServer(next.error));
     return;
   }
   const seq = ++renderSeq;
@@ -576,7 +667,7 @@ async function render(next) {
   const earlier = restore && next.history.length < restore.count ? restore.answer : null;
   restore = null;
   state = next;
-  sessionStorage.setItem("visit", state.session_id);
+  sessionStorage.setItem(VISIT, state.session_id);
   if (interview) Voice.stop();
   const checked = misses > 0 || Boolean(unconfirmed);  // she had to ask again, or ask if it was right
   unconfirmed = "";
@@ -594,12 +685,12 @@ async function render(next) {
   // Said before the next question: the safety message first.
   const spoken = [];
   if (state.crisis && !before?.crisis) {
-    spoken.push("You're not alone. Please tell a staff member now. You can also call or text 9 8 8.");
+    spoken.push(SAFETY);
   }
   let recorded = "";
   if (moved && answeredAloud) recorded = state.history[state.history.length - 1].answer;  // shown, not read back
   // Thanks only after that extra step: said after every answer it sounds mechanical.
-  if (moved && answeredAloud && checked && !spoken.length) spoken.push("Thank you.");
+  if (moved && answeredAloud && checked && !spoken.length) spoken.push(t("Thank you."));
   answeredAloud = false;
 
   if (!q) {
@@ -647,7 +738,7 @@ async function render(next) {
 function renderProgress() {
   const total = state.modules.length;
   const current = state.question ? state.question.module : total;
-  const label = state.question ? `Section ${current + 1} of ${total}` : "Complete";
+  const label = state.question ? t("Section {n} of {total}", { n: current + 1, total }) : t("Complete");
   const bar = $("meter");
   bar.firstElementChild.style.setProperty("--p", `${state.progress}%`);
   bar.setAttribute("aria-valuenow", state.progress);
@@ -672,7 +763,7 @@ function matchPrevious(q, answer) {
 function renderQuestion(q, spoken, recorded, earlier) {
   if (interview) {
     buildStage();
-    if (recorded) stage.heard.textContent = `You said: ${recorded}`;
+    if (recorded) stage.heard.textContent = t("You said: {words}", { words: recorded });
   }
   const { root } = UI.ask(q.text, {
     hint: q.type === "multi" ? q.hint : "",
@@ -694,7 +785,7 @@ function renderQuestion(q, spoken, recorded, earlier) {
     submit = () => {
       const chosen = list.values();
       if (chosen.length) send({ choices: chosen });
-      else notify("Choose at least one answer to continue.");
+      else notify(t("Choose at least one answer to continue."));
     };
   } else {
     const number = q.type === "number";
@@ -719,17 +810,17 @@ function renderQuestion(q, spoken, recorded, earlier) {
       const value = input.value.trim();
       if (!value) {
         input.setAttribute("aria-invalid", "true");
-        notify(number ? "Enter a number to continue." : "Type an answer, or choose one of the suggestions.");
+        notify(t(number ? "Enter a number to continue." : "Type an answer, or choose one of the suggestions."));
         input.focus();
       } else if (number && !/^\d*\.?\d+$/.test(value)) {
         input.setAttribute("aria-invalid", "true");
-        notify("Enter just a number, for example 2.");
+        notify(t("Enter just a number, for example 2."));
         input.focus();
       } else send({ text: value });
     };
   }
   // the safety message is heard to the end
-  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "), { barge: !spoken.startsWith("You're") });
+  if (interview) mia([spoken, questionSpeech(q)].filter(Boolean).join(" "), { barge: !spoken.startsWith(SAFETY) });
   scrollDown(true);
   requestAnimationFrame(() => { scrollDown(true); focusQuestion(); });
 }
@@ -743,12 +834,12 @@ function renderDone(first) {
   scrollDown();
   heading.focus({ preventScroll: true });
   Voice.releaseMic();  // nothing more to hear
-  const safety = state.crisis ? "You're not alone. Please tell a staff member now. " : "";
-  const closing = "Thank you. Your responses have been submitted to your care team.";
+  const safety = state.crisis ? `${t("You're not alone. Please tell a staff member now.")} ` : "";
+  const closing = t("Thank you. Your responses have been submitted to your care team.");
   if (interview) Voice.say(state.session_id, safety + closing).catch(() => {});
   // The next patient must not see this visit. A refresh now starts fresh, and so does Finish.
   // The screen also clears itself after a long while, except when crisis numbers are showing.
-  sessionStorage.removeItem("visit");
+  sessionStorage.removeItem(VISIT);
   if (!state.crisis) finishTimer = setTimeout(reset, 5 * 60 * 1000);
 }
 
@@ -772,7 +863,7 @@ function endLocalVisit() {
   clearTimeout(finishTimer);
   Voice.release();
   sessionStorage.removeItem("voice");
-  sessionStorage.removeItem("visit");
+  sessionStorage.removeItem(VISIT);
   setView("video");
   interview = false;
   restore = null;
@@ -839,11 +930,12 @@ function answeringByHand() {
   byHand = true;
   if (!stage.root.classList.contains("listening")) return;  // still speaking: she finishes first
   Voice.stop();
-  setPhase("idle", "Tap or type your answer.");
+  setPhase("idle", t("Tap or type your answer."));
 }
 chips.addEventListener("click", (event) => { if (event.target.closest("button")) answeringByHand(); }, true);
 chips.addEventListener("change", answeringByHand);  // a ticked box
 field.addEventListener("input", (event) => { if (event.isTrusted) answeringByHand(); });  // not words she heard
+field.addEventListener("pointerdown", answeringByHand);  // about to type: nothing she hears may replace it
 document.addEventListener("pointerdown", () => { if (stage) Voice.unlock(); });
 document.addEventListener("visibilitychange", () => {
   if (!stage) return;
@@ -854,7 +946,7 @@ document.addEventListener("visibilitychange", () => {
 
 (async () => {
   await Voice.check();  // whether the server has Mia's voice
-  const saved = sessionStorage.getItem("visit");
+  const saved = sessionStorage.getItem(VISIT);
   if (saved) {
     try {
       const visit = await api(`/api/session/${saved}`);
@@ -862,7 +954,7 @@ document.addEventListener("visibilitychange", () => {
         return showContinue(visit);
       }
       return await render(visit);
-    } catch { sessionStorage.removeItem("visit"); }
+    } catch { sessionStorage.removeItem(VISIT); }
   }
   showStart();
 })();

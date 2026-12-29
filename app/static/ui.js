@@ -176,7 +176,7 @@ const UI = (() => {
         row.appendChild(el("span", "label", label));
         if (previous.includes(i)) {
           row.classList.add("was");  // a dashed outline: offered again, not chosen
-          row.appendChild(el("span", "sr", ", your earlier answer"));
+          row.appendChild(el("span", "sr", t(", your earlier answer")));
         }
         row.onclick = () => onSingle(i, row);
       }
@@ -220,14 +220,6 @@ const UI = (() => {
     return input;
   }
 
-  function select(placeholder, entries) {
-    const node = el("select", "input");
-    node.setAttribute("aria-label", placeholder);
-    node.appendChild(new Option(placeholder, ""));
-    entries.forEach(([value, text]) => node.appendChild(new Option(text, value)));
-    return node;
-  }
-
   /* ---------- summaries ---------- */
 
   function detailsCard(rows) {
@@ -244,11 +236,11 @@ const UI = (() => {
     const root = el("section", "done");
     const badge = root.appendChild(el("span", "done-badge"));
     badge.appendChild(icon("checkCircle", "done-icon"));
-    const heading = root.appendChild(el("h2", "done-title", `Thank you, ${first}.`));
+    const heading = root.appendChild(el("h2", "done-title", t("Thank you, {name}.", { name: first })));
     heading.id = "question";
     heading.tabIndex = -1;
-    root.appendChild(el("p", "done-text", "Your answers have been sent to your care team."));
-    const finish = root.appendChild(el("button", "btn primary", "Finish"));
+    root.appendChild(el("p", "done-text", t("Your answers have been sent to your care team.")));
+    const finish = root.appendChild(el("button", "btn primary", t("Finish")));
     finish.type = "button";
     finish.onclick = onFinish;
     return { root, heading };
@@ -256,6 +248,6 @@ const UI = (() => {
 
   return {
     el, icon, withIcon, avatar, presence, sectionMark, reply, say, turn, ask, typing, voiceStage,
-    choices, suggestions, textBox, select, detailsCard, completion,
+    choices, suggestions, textBox, detailsCard, completion,
   };
 })();

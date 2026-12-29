@@ -1,16 +1,39 @@
 """Turns a clicked chip or a typed message into a stored answer."""
 import re
 
+from app import voice_es
+
 SYNONYMS = {
     "yeah": "yes", "yep": "yes", "yup": "yes", "y": "yes",
     "nope": "no", "nah": "no", "n": "no",
 }
 
-CRISIS_PATTERN = re.compile(
-    r"suicid|kill(ing)? myself|end(ing)? my life|want(ed)? to die|better off dead|"
-    r"(hurt|harm)(ing)? myself|self[- ]?harm",
-    re.IGNORECASE,
-)
+# Better a warning that wasn't needed than a missed one. Apostrophes are straightened before matching.
+CRISIS_PATTERN = re.compile("|".join([
+    r"suicid",
+    r"(kill|hang|shoot|drown)(ing)? myself",
+    r"(hurt|harm)(ing)? myself",
+    r"cutting myself",
+    r"self[- ]?harm",
+    r"end(ing|ed)? (my (own )?life|it all)",
+    r"(take|taking|took) my (own )?life",
+    # "I take all my medicine" is an everyday answer: only with intent, or all at once.
+    r"(going to|gonna|want to|wanna|might|thinking of|thought about) (take|taking|swallow(ing)?) "
+    r"all (of )?my (pills|medicines?|medications?)",
+    r"(take|taking|took|swallow(ing|ed)?) all (of )?my (pills|medicines?|medications?) at once",
+    r"(want(s|ed|ing)? to|wanna) (die|be dead)\b",
+    r"(rather|ready to) (die|be dead)\b",
+    r"better off (dead|without me)",
+    r"wish (i|that i) (was|were) dead",
+    r"wish (i|that i) (was not|wasn'?t|were not|weren'?t) (alive|here|born)",
+    r"(don'?t|do not|didn'?t|did not) (want|wanna) (to )?"
+    r"(live(?! (in|at|with|near|there|here|alone|like that)\b)|be alive|wake up|be here any ?more)",
+    r"(no reason|nothing) (left )?to live( for)?",
+    r"(life (is not|isn'?t)|not) worth living",
+    r"(sleep|go to bed) and (never|not) wake up",
+    r"think(ing)? (about|of) (dying|death|ending)",
+    r"thoughts? of (dying|death|suicide)",
+]), re.IGNORECASE)
 
 
 class AnswerError(ValueError):
@@ -89,4 +112,5 @@ def parse_answer(question, choices, text):
 
 
 def mentions_crisis(text):
-    return bool(text and CRISIS_PATTERN.search(text))
+    """Both languages are always looked for: people mix them, whichever page they are on."""
+    return bool(text and (CRISIS_PATTERN.search(text.replace("’", "'")) or voice_es.mentions_crisis(text)))

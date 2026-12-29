@@ -112,6 +112,8 @@ def patient_details(patient, answers):
         ("Age", f"{patient['age']} years"), ("Sex at birth", answers.get("sex", {}).get("values", ["-"])[0]),
         ("Visit type", visit_label),
     ]
+    if patient.get("lang") == "es":
+        info.append(("Language", "Spanish (typed answers are as the patient gave them)"))
     return info
 
 

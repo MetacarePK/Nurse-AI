@@ -6,11 +6,15 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Mia's voice (Kokoro) and hearing (Whisper), downloaded once when the image is built: about 500 MB.
+# Mia's voice (Kokoro) and hearing (Whisper), downloaded once when the image is built: about 1 GB.
+# Spanish has its own hearing model; its voice is recorded ahead (app/static/mia/es). "base" is faster and
+# lighter than "small" but mishears more.
 ARG WHISPER_MODEL=base.en
+ARG WHISPER_ES_MODEL=small
 RUN mkdir -p /models \
     && python -c "import urllib.request as u; base='https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/'; [u.urlretrieve(base + f, '/models/' + f) for f in ('kokoro-v1.0.onnx', 'voices-v1.0.bin')]" \
     && python -c "from faster_whisper import download_model; download_model('${WHISPER_MODEL}', output_dir='/models/whisper')" \
+    && python -c "from faster_whisper import download_model; download_model('${WHISPER_ES_MODEL}', output_dir='/models/whisper-es')" \
     && chmod -R a+rX /models
 
 COPY main.py .

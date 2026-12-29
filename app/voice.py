@@ -6,7 +6,9 @@ mentions, is rejected so Mia asks again: a wrong clinical answer is worse than a
 import re
 from datetime import date
 from difflib import SequenceMatcher
+from types import SimpleNamespace
 
+from app import spanish, voice_es
 from app.answers import AnswerError
 
 UNITS = {word: n for n, word in enumerate(
@@ -34,6 +36,9 @@ ZERO = re.compile(r"(none|never|nothing)( at all| smoked)?|(i|i've|i have) never
 # is often heard). Inside a longer sentence "no" proves nothing: "no but sometimes", "no I need help".
 DENIAL = re.compile(r"(no|nope|nah|never|not|none)( (no|nope|never|not|at all|thanks|thank you))*")
 WEAK_NO = {"no", "nope", "nah"}
+# Two things asked at once (lonely? and supported? / taking as directed? and anything else?), so a bare "no"
+# could mean the opposite of what it would record. Mia asks again.
+NO_IS_UNCLEAR = {"q2_5", "q6_3"}
 # What a bare "no" also means, though the option's other wordings don't say so.
 ALSO_NO = {"Never used", "Not sexually active"}
 
@@ -162,21 +167,50 @@ def _visit_type(said):
     return {"yes": [0], "no": [1], None: None}[intent]
 
 
-def _match(question, said):
+# How a reply is read, in each language. Choices are always matched by their English label underneath.
+RULES = {
+    "en": SimpleNamespace(
+        normalize=normalize, label=str, aliases=ALIASES, negation=NEGATION, unsure=UNSURE,
+        none_of_them=NONE_OF_THEM, no_idea=NO_IDEA, zero=ZERO, denial=DENIAL, weak_no=WEAK_NO, never=("never",),
+        but=re.compile(r"\bbut\b"), leading_no=re.compile(r"\b(no|nope|nah)\b"), yes_or_no=_yes_or_no,
+        visit_type=_visit_type, place=re.compile(r"(?:the )?(first|second|third|fourth|fifth|last)(?: 1| option| answer)?"),
+        places=("first", "second", "third", "fourth", "fifth", "last"),
+        filler=re.compile(r"^(?:(?:um|uh|well|so|i'm|i am|it's|it is|i|a|an) )+")),
+    "es": SimpleNamespace(
+        normalize=voice_es.normalize, label=spanish.label, aliases=voice_es.ALIASES, negation=voice_es.NEGATION,
+        unsure=voice_es.UNSURE, none_of_them=voice_es.NONE_OF_THEM, no_idea=voice_es.NO_IDEA, zero=voice_es.ZERO,
+        denial=voice_es.DENIAL, weak_no=voice_es.WEAK_NO, never=voice_es.NEVER, but=voice_es.BUT,
+        leading_no=voice_es.LEADING_NO, yes_or_no=voice_es.yes_or_no, visit_type=voice_es.visit_type,
+        place=voice_es.PLACE, places=voice_es.PLACES, filler=voice_es.FILLER),
+}
+
+
+def unclear_no(question, transcript, lang="en"):
+    """A bare denial to a question where it can't be trusted. ("Never" does answer "how often".)"""
+    rules = RULES[lang]
+    said = rules.normalize(transcript)
+    return (question["id"] in NO_IS_UNCLEAR and bool(rules.denial.fullmatch(said))
+            and not any(word in said for word in rules.never))
+
+
+def _match(question, said, lang):
     """The option numbers meant by `said`, or None if that isn't clear."""
+    rules = RULES[lang]
     options = question["options"]
-    labels = [normalize(o["label"]) for o in options]
+    labels = [rules.normalize(rules.label(o["label"])) for o in options]
     if said in labels:
         return [labels.index(said)]
 
-    place = re.fullmatch(r"(?:the )?(first|second|third|fourth|fifth|last)(?: 1| option| answer)?", said)
+    place = rules.place.fullmatch(said)
     if place:
-        index = ["first", "second", "third", "fourth", "fifth", "last"].index(place[1])
-        index = len(options) - 1 if place[1] == "last" else index
+        index = next(i for i, word in enumerate(rules.places) if place[1].startswith(word))
+        index = len(options) - 1 if index == len(rules.places) - 1 else index
         return [index] if index < len(options) else None
     multi = question["type"] == "multi"
     exclusive = question.get("exclusive")
-    if DENIAL.fullmatch(said):
+    if unclear_no(question, said, lang):
+        return None
+    if rules.denial.fullmatch(said):
         if question["id"] == "visit_type":
             return [1]
         if exclusive is not None:
@@ -185,22 +219,23 @@ def _match(question, said):
         if len(meant) == 1:
             return meant
     if question["id"] == "visit_type":
-        return _visit_type(said)
+        return rules.visit_type(said)
 
-    if exclusive is not None and NONE_OF_THEM.fullmatch(said):
+    if exclusive is not None and rules.none_of_them.fullmatch(said):
         return [exclusive]
-    if len(options) == 2 and labels[0].startswith("no") and labels[1].startswith("yes"):
-        intent = _yes_or_no(said)
+    english = [normalize(o["label"]) for o in options]
+    if len(options) == 2 and english[0].startswith("no") and english[1].startswith("yes"):
+        intent = rules.yes_or_no(said)
         if intent:
             return [0 if intent == "no" else 1]
 
     # Longest wording first, so "almost never" is not also read as "never".
-    phrases = sorted(((normalize(alias), i) for i, option in enumerate(options)
-                      for alias in [option["label"], *ALIASES.get(option["label"], [])]),
+    phrases = sorted(((rules.normalize(alias), i) for i, option in enumerate(options)
+                      for alias in [rules.label(option["label"]), *rules.aliases.get(option["label"], [])]),
                      key=lambda pair: len(pair[0]), reverse=True)
     found, rest = set(), said
     for phrase, i in phrases:
-        if phrase in WEAK_NO:
+        if phrase in rules.weak_no:
             continue
         pattern = rf"(?<![\w']){re.escape(phrase)}(?![\w'])"
         if re.search(pattern, rest):
@@ -220,33 +255,34 @@ def _match(question, said):
 
     # "no, not at all" and "no, never": the leading "no" agrees with what was found.
     if found and all(_no_means(options[i]) for i in found):
-        rest = re.sub(r"\b(no|nope|nah)\b", "|", rest)
-    if not found or NEGATION.search(rest) or UNSURE.search(rest) or re.search(r"\bbut\b", rest):
+        rest = rules.leading_no.sub("|", rest)
+    if not found or rules.negation.search(rest) or rules.unsure.search(rest) or rules.but.search(rest):
         return None
     if len(found) > 1 and (not multi or exclusive in found):
         return None
     return sorted(found)
 
 
-def interpret(question, transcript):
+def interpret(question, transcript, lang="en"):
     """(choices, text) to pass to parse_answer for a spoken reply to a choice or number question."""
-    said = normalize(transcript)
+    rules = RULES[lang]
+    said = rules.normalize(transcript)
     if question["type"] == "number":
         numbers = NUMBER.findall(said)
-        if not numbers and ZERO.fullmatch(said):
+        if not numbers and rules.zero.fullmatch(said):
             numbers = ["0"]
-        elif NEGATION.search(said):  # "not ten"
+        elif rules.negation.search(said):  # "not ten"
             numbers = []
-        if len(numbers) != 1 or NO_IDEA.search(said):
+        if len(numbers) != 1 or rules.no_idea.search(said):
             raise AnswerError("Please say just one number.")
         return None, numbers[0]
-    choices = _match(question, said)
+    choices = _match(question, said, lang)
     if choices is None:
         raise AnswerError("Sorry, I didn't catch that.")
     return choices, None
 
 
-# ---------- a misheard choice ----------
+# ---------- a best guess, for a reply that isn't clear ----------
 def _sound(phrase):
     """The consonants of a phrase, which tend to survive when the vowels are misheard: "mel" sounds like "male"."""
     words = []
@@ -257,28 +293,42 @@ def _sound(phrase):
     return " ".join(words)
 
 
-def closest(question, transcript):
-    """The one option a reply that wasn't understood sounds like, or None.
+def _share_of_words(said, phrase, rarity):
+    """How much of a phrase is in the reply, from 0 to 1. Words found in several choices count for less."""
+    heard = said.split()
+    words = phrase.split()
+    found = sum(rarity.get(w, 1) for w in words
+                if any(w == h or (len(w) > 3 and SequenceMatcher(None, w, h).ratio() >= 0.75) for h in heard))
+    return found / sum(rarity.get(w, 1) for w in words)
+
+
+def closest(question, transcript, lang="en"):
+    """The one option a reply that wasn't understood is most likely to mean, or None.
 
     Only ever a suggestion: the patient has to say yes before it is recorded.
     """
-    if question["type"] != "single":
+    if question["type"] not in ("single", "multi") or unclear_no(question, transcript, lang):
         return None
-    said = normalize(transcript)
-    if NEGATION.search(said) or UNSURE.search(said):
+    rules = RULES[lang]
+    said = rules.normalize(transcript)
+    if rules.negation.search(said) or rules.unsure.search(said):
         return None
-    said = re.sub(r"^(?:(?:um|uh|i'm|i am|it's|it is|i|a|an) )+", "", said)
-    if len(said) < 3 or len(said.split()) > 6:
+    said = rules.filler.sub("", said)
+    if len(said) < 3 or len(said.split()) > 12:
         return None
-    phrases = [[normalize(p) for p in [o["label"], *ALIASES.get(o["label"], [])]] for o in question["options"]]
-    sound = _sound(said)
-    alike = [i for i, ways in enumerate(phrases) if len(sound) >= 2 and sound in map(_sound, ways)]
-    if alike:
-        return alike[0] if len(alike) == 1 else None
-    scores = sorted(((max(SequenceMatcher(None, said, p).ratio() for p in ways), i)
-                     for i, ways in enumerate(phrases)), reverse=True)
-    clear = len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.15
-    return scores[0][1] if scores[0][0] >= 0.8 and clear else None
+    phrases = [[rules.normalize(p) for p in [rules.label(o["label"]), *rules.aliases.get(o["label"], [])]]
+               for o in question["options"]]
+    if len(said.split()) <= 3:
+        sound = _sound(said)
+        alike = [i for i, ways in enumerate(phrases) if len(sound) >= 2 and sound in map(_sound, ways)]
+        if alike:
+            return alike[0] if len(alike) == 1 else None
+    used = [word for ways in phrases for word in set(" ".join(ways).split())]
+    rarity = {word: 1 / used.count(word) for word in used}
+    scores = sorted(((max(max(SequenceMatcher(None, said, p).ratio(), _share_of_words(said, p, rarity))
+                          for p in ways), i) for i, ways in enumerate(phrases)), reverse=True)
+    clear = len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.1
+    return scores[0][1] if scores[0][0] >= 0.65 and clear else None
 
 
 # ---------- name and date of birth, asked before the visit ----------
@@ -291,8 +341,10 @@ NOT_A_NAME = {"yes", "yeah", "no", "nope", "okay", "ok", "hello", "hi", "you", "
               "go back", "repeat", "i don't know", "not sure", "bye"}
 
 
-def heard_name(transcript):
+def heard_name(transcript, lang="en"):
     """The name in a spoken reply, or None if it doesn't sound like one."""
+    if lang == "es":
+        return voice_es.heard_name(transcript)
     said = transcript.replace("’", "'").strip()
     said = re.sub(r"^(?:(?:um+|uh+|so|well|yes|yeah|sure|okay|ok|hi|hello)\b[,.!]?\s*)+", "", said, flags=re.I)
     said = re.sub(r"^(?:my (?:full |first and last )?name is|my name's|i am|i'm|it is|it's|this is)\b[,:]?\s*",
@@ -304,12 +356,14 @@ def heard_name(transcript):
     return said
 
 
-def heard_date(transcript, today=None):
+def heard_date(transcript, today=None, lang="en"):
     """A spoken date of birth as YYYY-MM-DD, or None unless month, day and four-digit year are all clear.
 
     A date in figures is read month first, as it is said in the US.
     """
     today = today or date.today()
+    if lang == "es":
+        return _birth_date(voice_es.date_parts(transcript), today)
     said = re.sub(r"[/.,\-]", " ", transcript.lower())
     said = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", said)
     said = re.sub(r"\b(twenty|thirty) (first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\b",
@@ -322,12 +376,17 @@ def heard_date(transcript, today=None):
     months = [i for i, month in enumerate(MONTHS, start=1) if re.search(rf"\b{month}\b", said)]
     numbers = re.findall(r"\d+", said)
     if len(months) == 1 and len(numbers) == 2:
-        month, (day, year) = months[0], numbers
-    elif not months and len(numbers) == 3:
-        month, day, year = numbers
-    else:
+        return _birth_date((months[0], *numbers), today)
+    if not months and len(numbers) == 3:
+        return _birth_date(numbers, today)
+    return None
+
+
+def _birth_date(parts, today):
+    if not parts:
         return None
-    if len(year) != 4:
+    month, day, year = parts
+    if len(str(year)) != 4:
         return None
     try:
         born = date(int(year), int(month), int(day))

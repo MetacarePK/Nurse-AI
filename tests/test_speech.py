@@ -28,7 +28,7 @@ def test_script_speech_is_known_and_patient_words_are_not():
 
 
 def test_voice_is_refused_when_the_models_are_missing(monkeypatch):
-    monkeypatch.setattr(speech, "available", lambda: False)
+    monkeypatch.setattr(speech, "available", lambda *_: False)
     session_id = start()["session_id"]
     assert client.get("/api/voice").json() == {"available": False}
     assert client.post(f"/api/session/{session_id}/speech", json={"text": "Hello."}).status_code == 503
@@ -36,9 +36,9 @@ def test_voice_is_refused_when_the_models_are_missing(monkeypatch):
 
 
 def test_speech_and_listening_need_a_visit(monkeypatch):
-    monkeypatch.setattr(speech, "available", lambda: True)
+    monkeypatch.setattr(speech, "available", lambda *_: True)
     monkeypatch.setattr(main.mia, "speak", lambda text: b"RIFF")
-    monkeypatch.setattr(main.mia, "transcribe", lambda audio, raw=False: "yes")
+    monkeypatch.setattr(main.mia, "transcribe", lambda audio, raw=False, lang="en": "yes")
     session_id = start()["session_id"]
     assert client.post(f"/api/session/{session_id}/speech", json={"text": "Hello."}).content == b"RIFF"
     assert client.post(f"/api/session/{session_id}/listen", content=b"abc").json() == {"text": "yes"}

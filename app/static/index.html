@@ -5,6 +5,12 @@
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#ffffff">
+  <!-- Added to a tablet's Home Screen it opens full screen, with no browser bars. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Nurse Mia">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
   <title>Annual Wellness Visit · Nurse Mia</title>
   <link rel="preload" href="/static/fonts/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/fonts.css">
@@ -54,6 +60,7 @@
     </footer>
   </div>
 
+  <script src="/static/i18n.js"></script>
   <script type="module" src="/static/avatar.js"></script>
   <script src="/static/voice.js"></script>
   <script src="/static/ui.js"></script>

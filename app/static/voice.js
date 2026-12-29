@@ -29,9 +29,11 @@ const Voice = (() => {
   let abandon = null;        // ends that listening
   let silence = null;        // ends whatever is playing
   let generation = 0;        // anything started before the latest stop() is ignored
+  let sounding = false;      // is her voice coming out of the speaker right now?
+  let quietSince = 0;        // when it last stopped
 
   async function check() {
-    try { server = (await (await fetch("/api/voice")).json()).available; }
+    try { server = (await (await fetch(`/api/voice?lang=${LANG}`)).json()).available; }
     catch { server = false; }
   }
 
@@ -101,11 +103,12 @@ const Voice = (() => {
   }
 
   // Before there is a visit (name and date of birth) there is no session to speak or listen for.
-  const route = (session) => (session ? `/api/session/${session}` : "/api/intake");
+  // (A visit knows its language; before there is one, the page says which.)
+  const route = (session, end) => (session ? `/api/session/${session}/${end}` : `/api/intake/${end}?lang=${LANG}`);
 
   function sound(session, text) {
     if (!sounds.has(text)) {
-      const request = fetch(`${route(session)}/speech`, {
+      const request = fetch(route(session, "speech"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -144,7 +147,7 @@ const Voice = (() => {
   function delayed() {
     if (!delay) {
       delay = context.createDelay();
-      delay.delayTime.value = 0.08;
+      delay.delayTime.value = 0.04;  // lips a touch ahead of the voice looks natural, behind it does not
       delay.connect(context.destination);
     }
     return delay;
@@ -157,14 +160,15 @@ const Voice = (() => {
     // Her clip is given a moment to load; after that the line is heard without it.
     if (window.Avatar) await Promise.race([window.Avatar.prepare(line), sleep(900)]);
     if (cancelled()) return;
+    // Her voice waits until the picture is really moving, so her lips are not behind it.
+    const lips = await window.Avatar?.play(line);
+    if (cancelled()) { window.Avatar?.hush(); return; }
     await new Promise((resolve) => {
       const player = context.createBufferSource();
       const meter = context.createAnalyser();
       meter.fftSize = 512;
       player.buffer = buffer;
       player.connect(meter);
-      // With her clip starting, the sound waits a moment so her lips are not behind it.
-      const lips = window.Avatar?.play(line);
       meter.connect(lips ? delayed() : context.destination);
       const ticker = setInterval(() => level(Math.min(1, loudness(meter) * 6)), 60);
       let timer;
@@ -172,6 +176,8 @@ const Voice = (() => {
         clearInterval(ticker);
         clearTimeout(timer);
         silence = null;
+        sounding = false;
+        quietSince = performance.now();
         player.onended = null;
         try { player.stop(); } catch { /* it had not started */ }
         player.disconnect();
@@ -181,6 +187,7 @@ const Voice = (() => {
       timer = setTimeout(done, buffer.duration * 1000 + 1500);  // if the browser never reports the end
       player.onended = done;
       silence = done;
+      sounding = true;
       player.start();
     });
   }
@@ -234,7 +241,7 @@ const Voice = (() => {
 
   /** What the patient said in these samples. */
   async function understand(session, samples, signal) {
-    const response = await fetch(`${route(session)}/listen`, {
+    const response = await fetch(route(session, "listen"), {
       method: "POST",
       headers: { "Content-Type": "audio/pcm;rate=16000" },
       body: samples,
@@ -279,28 +286,30 @@ const Voice = (() => {
           waitingSince = now;
           return;
         }
+        // The extra care is only needed while her voice can be heard, not between her sentences.
+        const overVoice = talking && (sounding || now - quietSince < 250);
         let sum = 0;
         for (let i = 0; i < block.length; i++) sum += block[i] * block[i];
         const level = Math.sqrt(sum / block.length);
         // Over her own voice it takes a louder, longer sound, so she does not hear herself.
-        const above = level > Math.max(talking ? 0.045 : 0.018, floor * 3);
+        const above = level > Math.max(overVoice ? 0.03 : 0.018, floor * 3);
         // over her voice, a gap between syllables does not start the count again
-        loud = above ? loud + 1 : talking ? Math.max(0, loud - 1) : 0;
-        floor += (level - floor) * (level < floor ? 0.2 : speaking ? 0.002 : talking ? 0.02 : 0.01);
+        loud = above ? loud + 1 : overVoice ? Math.max(0, loud - 1) : 0;
+        floor += (level - floor) * (level < floor ? 0.2 : speaking ? 0.002 : overVoice ? 0.02 : 0.01);
         if (!talking) events.level(Math.min(1, level * 8));
         if (above) lastLoud = now;
 
         if (!speaking) {
           before.push(block);
           // a longer run-up over her voice, where it takes longer to be sure the patient is speaking
-          while (before.length > 1 && (before.length * block.length) / rate > (talking ? 0.6 : 0.5)) before.shift();
+          while (before.length > 1 && (before.length * block.length) / rate > (overVoice ? 0.6 : 0.5)) before.shift();
           if (talking) waitingSince = now;
-          if (loud >= (talking ? 5 : 3)) {
+          if (loud >= (overVoice ? 4 : 3)) {
             speaking = true;
             spokeAt = now;
             heard = before;
             before = [];
-            events.speech();
+            events.speech(overVoice);
           } else if (now - waitingSince > 9000) {
             waitingSince = now;
             events.quiet();
@@ -330,7 +339,8 @@ const Voice = (() => {
     });
   }
 
-  const wordsOf = (text) => text.toLowerCase().match(/[a-z0-9']+/g) || [];
+  // accents dropped, so Spanish words are compared whole
+  const wordsOf = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[a-z0-9']+/g) || [];
   /** Nothing but words from the line she was saying: most likely her own voice from the speaker. */
   const isEcho = (heard, line) => {
     const said = wordsOf(line);
@@ -341,6 +351,9 @@ const Voice = (() => {
   /**
    * Says `text` (which may be empty) while already listening, so the patient can answer over her.
    * Resolves to their words ("" if it was only noise), or null if something else took over.
+   * Words spoken over her that are also in her line may be her own voice. They are dropped, unless
+   * `events.answers(words)` says they are one of the answers: then `events.unsure()` is called first,
+   * so that the page asks before recording them.
    */
   async function converse(session, text, events) {
     stop();
@@ -351,13 +364,14 @@ const Voice = (() => {
       let talking = lines.length > 0;
       let at = 0;
       let cut = -1;  // the line the patient spoke over
+      let over = false;  // ...and whether her voice was sounding at the time
       const cancelled = () => cut >= 0 || mine !== generation;
       const reply = record(session, {
         ...events,
         barge: events.barge && interruptions < 2,  // twice mistaken: let her finish
         talking: () => talking,
-        speech: () => {
-          if (talking) { cut = at; talking = false; silence?.(); }
+        speech: (overVoice) => {
+          if (talking) { cut = at; over = overVoice; talking = false; silence?.(); }
           events.speech();
         },
       });
@@ -375,7 +389,11 @@ const Voice = (() => {
       }
       const words = await reply;
       if (mine !== generation) return null;
-      if (cut < 0 || (words && !isEcho(words, lines[cut]))) return words;
+      if (cut < 0 || (words && (!over || !isEcho(words, lines[cut])))) return words;
+      if (words && events.answers?.(words)) {
+        events.unsure();
+        return words;
+      }
       // A cough, or her own voice: she carries on from the line that was cut off.
       interruptions += 1;
       lines = lines.slice(cut);

@@ -23,7 +23,7 @@ def evaluate(patient, answers):
     if s("q2_2_9") >= 1:
         flag(URGENT, "Self-harm thoughts reported", "PHQ-9 item 9 is positive. Immediate live clinical escalation required.")
     if patient.get("crisis_text"):
-        flag(URGENT, "Possible crisis language in a typed answer", "Please speak with the patient now.")
+        flag(URGENT, "Possible crisis language from the patient", "Please speak with the patient now.")
 
     if s("q1_2") >= 4:
         flag(FOLLOW_UP, "Suboptimal self-rated health", f"Patient rates health as {values('q1_2')[0]}.")

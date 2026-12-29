@@ -1,5 +1,5 @@
 /* Nurse Mia: Annual Wellness Visit. A chat: Mia's messages on the left, the patient's on the right,
-   the answer controls docked at the bottom. A card on large screens, the whole screen on a phone.
+   the answer controls docked at the bottom. A card on a computer, the whole screen on a phone or tablet.
    Tokens (colour, type scale) are in tokens.css. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
@@ -26,7 +26,7 @@ button:disabled { cursor: default; }
   height: 100vh; height: var(--app-height, 100dvh);
   background: var(--surface);
 }
-@media (min-width: 700px) {
+@media (min-width: 700px) and (pointer: fine) {
   body { background: linear-gradient(180deg, #e9f0f8 0%, var(--bg) 60%); background-attachment: fixed; }
   .app {
     width: 440px; height: min(920px, calc(100dvh - 48px)); min-height: 520px;
@@ -298,8 +298,6 @@ button:disabled { cursor: default; }
 .composer-row { display: flex; align-items: flex-end; gap: 8px; }
 .field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .field:empty { display: none; }
-#composer.stacked .composer-row { flex-direction: column; align-items: stretch; }
-#composer.stacked .field { display: grid; grid-template-columns: 1.4fr 1fr 1fr; }
 .input {
   width: 100%; min-height: 48px; padding: 12px 18px;
   border: 1.5px solid var(--line-strong); border-radius: 24px;
@@ -311,11 +309,6 @@ textarea.input { display: block; resize: none; overflow-y: auto; }
 .input:focus { outline: 0; background: var(--surface); border-color: var(--teal); box-shadow: 0 0 0 4px var(--teal-ring); }
 .input[aria-invalid="true"] { border-color: var(--crit); box-shadow: 0 0 0 4px rgba(179, 38, 30, .14); }
 .input:disabled { color: var(--muted); }
-select.input {
-  appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
-  background: var(--bg) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2318252d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 12px center / 16px;
-}
-
 /* Continue is a round send button beside a text box, and a wide button when there is nothing to type. */
 .send {
   flex: none; display: inline-grid; place-items: center; width: 48px; height: 48px;
@@ -347,6 +340,8 @@ select.input {
 .btn.quiet { background: none; color: var(--muted); }
 .options > .btn { flex: 1 1 160px; }
 .options > .btn.quiet { flex-basis: 100%; min-height: 44px; }
+.options > .btn.half { flex: 1 1 40%; padding-inline: 12px; }
+.options > .btn.primary:has(~ .half) { flex-basis: 100%; }
 @media (hover: hover) {
   .btn.primary:hover:not(:disabled) { background: var(--teal-strong); }
   .btn.ghost:hover:not(:disabled) { background: var(--teal-tint); }
@@ -379,6 +374,33 @@ select.input {
   .choice { min-height: 46px; padding-block: 8px; }
 }
 .keyboard-open .panel .chips { display: none; }
+
+/* ---------- a tablet: the whole screen, with the words and buttons kept to a comfortable width ---------- */
+@media (min-width: 700px) and (pointer: coarse) {
+  .scroller, .panel, .voice-slot { padding-inline: max(24px, calc((100% - 640px) / 2)); }
+}
+@media (min-width: 700px) and (min-height: 621px) and (pointer: coarse) {
+  /* her whole head: filling a wide box would crop it */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas {
+    width: auto;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  }
+}
+/* on its side: Mia on the left, the question and answers on the right */
+@media (min-width: 900px) and (min-height: 621px) and (orientation: landscape) and (pointer: coarse) {
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .nurse,
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .top { grid-area: 1 / 1 / -1 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .crisis { grid-area: 1 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .voice-slot { grid-area: 2 / 2; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .voice-slot:not(:empty) { margin: 0; padding-top: 24px; box-shadow: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .scroller { grid-area: 3 / 2; max-height: none; margin: 0; border-radius: 0; box-shadow: none; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) > .panel { grid-area: 4 / 2; padding-bottom: 24px; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .options { max-height: 56dvh; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

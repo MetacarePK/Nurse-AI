@@ -1,6 +1,6 @@
 import pytest
 
-from app.answers import AnswerError
+from app.answers import AnswerError, mentions_crisis
 from app.questions import build_plan
 from app.voice import closest, interpret, heard_date, heard_name
 
@@ -137,3 +137,69 @@ def test_no_inside_a_longer_reply_is_not_taken_for_no(qid, said):
 def test_a_plain_no_is_still_understood(qid, said, expected):
     choices, _ = interpret(QUESTIONS[qid], said)
     assert [QUESTIONS[qid]["options"][i]["label"] for i in choices] == expected
+
+
+@pytest.mark.parametrize("qid, said, meant", [
+    ("q1_2", "I feel pretty good I guess", "Good"),
+    ("q1_2", "it's been fair lately", "Fair"),
+    ("q1_2", "excelent", "Excellent"),
+    ("q2_1a", "several of the days", "Several days"),
+    ("q2_1a", "nearly everyday", "Nearly every day"),
+    ("q5_3", "them loose rug in my house", "Loose rugs, poor lighting, or no grab bars in bathroom"),
+])
+def test_loose_wording_gets_a_best_guess(qid, said, meant):
+    found = closest(QUESTIONS[qid], said)
+    assert found is not None and QUESTIONS[qid]["options"][found]["label"] == meant
+
+
+@pytest.mark.parametrize("qid, said", [
+    ("q1_2", "my daughter drove me here today"), ("q1_2", "not very good"), ("q1_2", "good or maybe fair"),
+    ("q2_1a", "days"),
+])
+def test_no_guess_when_nothing_stands_out(qid, said):
+    assert closest(QUESTIONS[qid], said) is None
+
+
+@pytest.mark.parametrize("qid", ["q2_5", "q6_3"])
+@pytest.mark.parametrize("said", ["no", "No.", "nope", "nah", "not", "no no", "none"])
+def test_a_bare_no_records_nothing_when_two_things_are_asked(qid, said):
+    with pytest.raises(AnswerError):
+        interpret(QUESTIONS[qid], said)
+    assert closest(QUESTIONS[qid], said) is None  # and it is not suggested either
+
+
+@pytest.mark.parametrize("qid, said, expected", [
+    ("q2_5", "never", "Rarely lonely, and I have support"),
+    ("q2_5", "no, rarely", "Rarely lonely, and I have support"),
+    ("q6_3", "no changes", "My medication list is accurate, no changes"),
+    ("q6_3", "no, no changes", "My medication list is accurate, no changes"),
+    ("q6_3", "I have changes to report", "I have changes or side effects to report"),
+])
+def test_a_clear_reply_to_those_questions_is_still_taken(qid, said, expected):
+    try:
+        choices, _ = interpret(QUESTIONS[qid], said)
+    except AnswerError:
+        assert said == "no, no changes", said  # asked again, which is safe
+        return
+    assert [QUESTIONS[qid]["options"][i]["label"] for i in choices] == [expected]
+
+
+@pytest.mark.parametrize("said", [
+    "I want to die", "I wanna die", "I've been wanting to be dead", "I don't want to live anymore",
+    "I don’t want to live", "want to end it all", "I've thought about taking my own life", "I wish I were dead",
+    "I wish I wasn't here", "there's no reason to live", "nothing left to live for", "life isn't worth living",
+    "I'd be better off dead", "they'd be better off without me", "I might take all my pills",
+    "I think about ending things", "I want to go to sleep and never wake up", "I'm thinking of suicide",
+    "I could just kill myself", "I've been hurting myself", "I don't want to be here anymore",
+])
+def test_crisis_words_are_noticed(said):
+    assert mentions_crisis(said), said
+
+
+@pytest.mark.parametrize("said", [
+    "I don't want to live in a nursing home", "I don't want to be here all day", "my knee is killing me",
+    "I take all my medicine on time? yes", "I took my pills this morning", "I'd like to sleep better",
+    "my husband died last year", "I want to diet", "I ended my subscription",
+])
+def test_everyday_words_are_not_taken_for_a_crisis(said):
+    assert not mentions_crisis(said), said

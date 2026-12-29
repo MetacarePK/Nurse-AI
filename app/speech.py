@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app import audio as recordings
+from app import spanish
 from app.ai_check import REQUIRED_DETAILS
 from app.questions import MODULES, build_plan
 
@@ -24,6 +25,7 @@ MODELS = Path(os.getenv("MODELS_DIR") or Path(__file__).parent.parent / "models"
 KOKORO_MODEL = MODELS / "kokoro-v1.0.onnx"
 KOKORO_VOICES = MODELS / "voices-v1.0.bin"
 WHISPER_MODEL = MODELS / "whisper"
+WHISPER_ES_MODEL = MODELS / "whisper-es"  # a multilingual model: the English one can't hear Spanish
 
 # Sentences Mia says besides the questions themselves (the page uses the same wording).
 PHRASES = [
@@ -39,10 +41,16 @@ def voice_name():
     return os.getenv("KOKORO_VOICE") or "af_heart"
 
 
-def available():
-    """True once the voice models and their libraries are installed, unless VOICE=off."""
+def available(lang="en"):
+    """True once the voice models and their libraries are installed, unless VOICE=off.
+
+    Spanish needs its own hearing model and Mia's recordings; her voice is not made on the server.
+    """
     if (os.getenv("VOICE") or "").strip().lower() == "off":
         return False
+    if lang == "es":
+        return bool((WHISPER_ES_MODEL / "model.bin").exists() and spanish.recordings()
+                    and importlib.util.find_spec("faster_whisper"))
     return (all(path.exists() for path in (KOKORO_MODEL, KOKORO_VOICES, WHISPER_MODEL / "model.bin"))
             and all(importlib.util.find_spec(name) for name in ("kokoro_onnx", "faster_whisper")))
 
@@ -52,13 +60,15 @@ def sentences(text):
     return [part.strip() for part in re.findall(r"[^.?!;]+[.?!;]*", text) if part.strip()]
 
 
-def script(question):
+def script(question, lang="en"):
     """(what Mia asks, the choices she reads out) for a question as sent to the page."""
+    more, lead, plain = (("Puede elegir más de una.", "Puede decir: ", ["No", "Sí"]) if lang == "es" else
+                         ("You can choose more than one.", "You can say: ", ["No", "Yes"]))
     parts = [f"{question['intro']}." if question.get("intro") else "", question["text"]]
     if question["type"] == "multi":
-        parts.append("You can choose more than one.")
+        parts.append(more)
     labels = question["options"]
-    choices = f"You can say: {'; '.join(labels)}." if labels and labels != ["No", "Yes"] else ""
+    choices = f"{lead}{'; '.join(labels)}." if labels and labels != plain else ""
     return " ".join(part for part in parts if part), choices
 
 
@@ -123,6 +133,7 @@ class Mia:
         self._hearing = threading.Lock()
         self._kokoro = None
         self._whisper = None
+        self._spanish = None
         self._patients = 0       # requests from patients being worked on now
         self._last_patient = 0.0  # when the last one finished
         self._count = threading.Lock()
@@ -153,11 +164,15 @@ class Mia:
             self._kokoro = Kokoro.from_session(session, str(KOKORO_VOICES))
         return self._kokoro
 
-    def _hearing_model(self):
-        if self._whisper is None:
-            from faster_whisper import WhisperModel
-            self._whisper = WhisperModel(str(WHISPER_MODEL), device="cpu", compute_type="int8",
-                                         cpu_threads=self._threads())
+    def _load(self, folder):
+        from faster_whisper import WhisperModel
+        return WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=self._threads())
+
+    def _hearing_model(self, lang="en"):
+        if lang == "es":
+            self._spanish = self._spanish or self._load(WHISPER_ES_MODEL)
+            return self._spanish
+        self._whisper = self._whisper or self._load(WHISPER_MODEL)
         return self._whisper
 
     def _make(self, text):
@@ -189,7 +204,7 @@ class Mia:
             os.replace(temporary, path)
         return audio
 
-    def transcribe(self, recording, raw=False):
+    def transcribe(self, recording, raw=False, lang="en"):
         """The words in a recording, or "" if there were none. `raw` means 16 kHz samples, not a file."""
         started = time.monotonic()
         # Decoded here: faster-whisper's own decoder is version-sensitive.
@@ -198,8 +213,8 @@ class Mia:
             return ""
         with self._for_a_patient(), self._hearing:
             # Short replies need no second guesses: one candidate, and no retries at higher temperatures.
-            segments, _ = self._hearing_model().transcribe(
-                samples, language="en", beam_size=1, best_of=1, temperature=0.0, without_timestamps=True,
+            segments, _ = self._hearing_model(lang).transcribe(
+                samples, language=lang, beam_size=1, best_of=1, temperature=0.0, without_timestamps=True,
                 vad_filter=True, condition_on_previous_text=False)
             words = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.6).strip()
         logging.info("Heard %.1fs of audio in %.1fs", len(samples) / 16000, time.monotonic() - started)
@@ -210,6 +225,8 @@ class Mia:
         try:
             with self._hearing:
                 self._hearing_model()
+                if available("es"):
+                    self._hearing_model("es")
             todo = [s for s in script_sentences() if not (self.cache / (
                 hashlib.sha256(f"aac|{voice_name()}|{os.getenv('KOKORO_SPEED') or '1.0'}|{s}".encode()).hexdigest()
                 + ".m4a")).exists()]

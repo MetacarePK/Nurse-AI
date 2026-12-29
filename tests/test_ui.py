@@ -64,17 +64,22 @@ def browser():
 def open_page(browser, site):
     contexts = []
 
-    def make(width=390, height=844, motion=False, start=True):
+    def make(width=390, height=844, motion=False, start=True, touch=None, scripts=(), routes=None, path=""):
+        touch = width < 700 if touch is None else touch
         # Reduced motion skips Mia's "typing" pause, which keeps the long interviews quick.
         context = browser.new_context(viewport={"width": width, "height": height},
-                                      has_touch=width < 700, is_mobile=width < 700,
+                                      has_touch=touch, is_mobile=touch,
                                       reduced_motion="no-preference" if motion else "reduce")
         contexts.append(context)
         page = context.new_page()
         page.problems = []
         page.on("pageerror", lambda error: page.problems.append(str(error)))
         page.on("console", lambda message: page.problems.append(message.text) if message.type == "error" else None)
-        page.goto(site)
+        for script in scripts:
+            page.add_init_script(script)
+        for pattern, handler in (routes or {}).items():
+            page.route(pattern, handler)
+        page.goto(site + path)
         page.wait_for_selector("#question")
         if start:
             page.get_by_role("button", name="Start", exact=True).click()
@@ -108,10 +113,8 @@ def sign_in(page, name=None, dob=DOB):
     name = name or unique_name()
     page.fill("#field input", name)
     page.click("#send")
-    page.wait_for_selector("select")
-    page.select_option("select >> nth=0", dob[0])
-    page.select_option("select >> nth=1", dob[1])
-    page.fill("#field input", dob[2])
+    page.wait_for_selector("#field input[aria-label='Date of birth']")
+    page.fill("#field input", "/".join(dob))
     page.click("#send")
     page.wait_for_selector(".record")
     page.get_by_role("button", name="Start interview").click()
@@ -318,7 +321,7 @@ def test_chat_from_the_continue_screen_shows_the_conversation(open_page):
     page = open_page()
     sign_in(page, "Chat After Reload")
     pick(page, "Female")
-    page.route("**/api/voice", lambda route: route.fulfill(json={"available": True}))  # so a reload asks first
+    page.route("**/api/voice*", lambda route: route.fulfill(json={"available": True}))  # so a reload asks first
     page.evaluate("sessionStorage.setItem('voice', '1'); sessionStorage.setItem('view', 'video')")
     page.reload()
     page.get_by_role("button", name="Continue").wait_for()
@@ -424,3 +427,282 @@ def test_mia_types_before_each_question(open_page):
     next_question(page, before)
     assert page.locator(".typing").count() == 0
     assert page.locator("#panel.waiting").count() == 0
+
+
+# ---------- the name and birth date, typed and corrected ----------
+
+def test_the_birth_date_is_one_box_that_adds_its_own_slashes(open_page):
+    page = open_page()
+    page.fill("#field input", "Dot Type")
+    page.click("#send")
+    box = page.locator("#field input")
+    box.press_sequentially("3141948")  # a number pad, and no leading zero on the month
+    assert box.input_value() == "03/14/1948"
+    box.press("Backspace")
+    assert box.input_value() == "03/14/194"
+    page.click("#send")
+    assert "month, day and year" in page.inner_text("#notice")
+    box.fill("02/30/1948")
+    page.click("#send")
+    assert "doesn't look right" in page.inner_text("#notice")
+
+
+def test_either_detail_can_be_corrected_without_starting_over(open_page):
+    page = open_page()
+    page.fill("#field input", "Wrong Name")
+    page.click("#send")
+    page.fill("#field input", "03/14/1948")
+    page.click("#send")
+    page.get_by_role("button", name="Edit name").click()
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Full name"  # keyboard is up
+    page.fill("#field input", "Right Name")
+    page.click("#send")
+    assert "Right Name" in page.inner_text(".record")  # straight back, the date kept
+    page.get_by_role("button", name="Edit date of birth").click()
+    assert page.locator("#field input").input_value() == "03/14/1948"
+    page.fill("#field input", "04/15/1949")
+    page.click("#send")
+    assert "April 15, 1949" in page.inner_text(".record")
+
+
+# ---------- a tablet ----------
+
+@pytest.mark.parametrize("width,height", [(768, 1024), (834, 1194), (1024, 768), (1180, 820), (1366, 1024)])
+def test_a_tablet_is_filled_edge_to_edge(open_page, width, height):
+    page = open_page(width, height, touch=True)
+    page.wait_for_selector(".nurse.ready", timeout=20000)
+    sign_in(page)
+    box = page.locator(".app").bounding_box()
+    assert (box["x"], box["y"], box["width"], box["height"]) == (0, 0, width, height)
+    nurse, asked = page.locator(".nurse").bounding_box(), page.locator("#question").bounding_box()
+    if width > height:  # side by side
+        assert asked["x"] >= nurse["x"] + nurse["width"]
+    else:
+        assert asked["y"] >= nurse["y"] + nurse["height"] - 30
+    for _ in range(8):
+        check = no_overflow(page)
+        assert check["scroll"] and not check["wide"], (question(page), check)
+        choice = page.locator(".choice").last.bounding_box()
+        assert choice["width"] <= 640 and choice["y"] + choice["height"] <= height
+        answer_anything(page)
+    assert not page.problems, page.problems
+
+
+# ---------- voice, with the speech models stood in for ----------
+
+# Takes the place of voice.js: window.hear(words, overHer) is the patient speaking.
+STUB_VOICE = """const Voice = (() => {
+  const log = [];
+  let pending = null;
+  const stop = () => { log.push("stop"); pending?.(null); pending = null; };
+  return {
+    log, stop, check: async () => {}, unlock() {}, enable: async () => {}, micOn: () => true,
+    available: () => true, say: async () => true, prefetch() {}, releaseMic() {}, release: stop,
+    converse(session, text, events) {
+      log.push(text);
+      return new Promise((resolve) => {
+        pending = resolve;
+        window.hear = (words, overHer) => {
+          pending = null;
+          if (overHer && events.answers?.(words)) events.unsure();
+          resolve(words);
+        };
+        events.listening();
+      });
+    },
+  };
+})();"""
+stub_voice = {"**/static/voice.js": lambda route: route.fulfill(body=STUB_VOICE, content_type="text/javascript")}
+
+
+def test_tapping_the_box_stops_her_listening(open_page):
+    page = open_page(routes=stub_voice)
+    assert "type below" in page.inner_text(".voice-status")
+    page.click("#field input")
+    assert page.evaluate("Voice.log.at(-1)") == "stop"
+    assert "Tap or type" in page.inner_text(".voice-status")
+
+
+def spoken_visit(open_page):
+    page = open_page(routes=stub_voice)
+    sign_in(page)
+    page.wait_for_function("typeof window.hear === 'function'")
+    return page
+
+
+def test_an_answer_said_over_her_is_asked_about_before_it_is_recorded(open_page):
+    page = spoken_visit(open_page)
+    before = question(page)
+    page.evaluate("hear('Female', true)")
+    page.wait_for_function("document.querySelector('#notice').innerText.includes('Did you mean')")
+    assert question(page) == before
+    assert page.evaluate("Voice.log.at(-1)") == "Did you say Female? Is that right?"
+    page.evaluate("hear('yes', false)")
+    next_question(page, before)
+
+
+def test_unclear_speech_gets_a_best_guess(open_page):
+    page = spoken_visit(open_page)
+    before = question(page)
+    page.evaluate("hear('femail', false)")
+    page.wait_for_function("document.querySelector('#notice').innerText.includes('Did you mean “Female”')")
+    page.evaluate("hear('yes', false)")
+    next_question(page, before)
+
+
+# Takes the place of the microphone and speaker under the real voice.js.
+FAKE_AUDIO = """
+window.fake = { played: 0 };
+window.AudioContext = class {
+  state = "running"; sampleRate = 48000; destination = {};
+  audioWorklet = { addModule: () => Promise.reject(new Error("none")) };
+  resume() { return Promise.resolve(); }
+  createScriptProcessor() { return (window.fake.tap = { connect() {}, disconnect() {} }); }
+  createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  createDelay() { return { delayTime: {}, connect() {} }; }
+  createAnalyser() { return { connect() {}, getFloatTimeDomainData: (samples) => samples.fill(0) }; }
+  createBufferSource() { return { connect() {}, disconnect() {}, stop() {}, start: () => { window.fake.played += 1; } }; }
+  decodeAudioData() { return Promise.resolve({ duration: 30 }); }
+};
+navigator.mediaDevices.getUserMedia = async () => (
+  { getTracks: () => [{ stop() {} }], getAudioTracks: () => [{ readyState: "live" }] });
+window.hearBlocks = (level, count) => {
+  const samples = new Float32Array(2048).fill(level);
+  for (let i = 0; i < count; i++) window.fake.tap.onaudioprocess({ inputBuffer: { getChannelData: () => samples } });
+};
+"""
+
+# Speaks a little over half as loud as before was needed, while she is saying `line`.
+SPEAK_OVER = """async ([line, isAnswer]) => {
+  await Voice.enable();
+  let unsure = false;
+  const nothing = () => {};
+  const reply = Voice.converse("s", line, {
+    level: nothing, speaking: nothing, listening: nothing, speech: nothing, thinking: nothing, quiet: nothing,
+    barge: true, answers: () => isAnswer, unsure: () => { unsure = true; },
+  });
+  while (!fake.played) await new Promise((r) => setTimeout(r, 20));
+  hearBlocks(0.035, 6);
+  const quiet = setInterval(() => hearBlocks(0, 1), 100);
+  const words = await Promise.race([reply, new Promise((r) => setTimeout(() => r("(she carried on)"), 2500))]);
+  clearInterval(quiet);
+  Voice.stop();
+  return { words, unsure, played: fake.played };
+}"""
+
+
+@pytest.mark.parametrize("heard, is_answer, words, unsure", [
+    ("Several days", True, "Several days", True),        # a choice she is reading: kept, and checked
+    ("Several days", False, "(she carried on)", False),  # not an answer: most likely her own voice
+    ("about twice", False, "about twice", False),        # not her words: simply the patient
+])
+def test_the_patient_can_answer_while_she_is_talking(open_page, heard, is_answer, words, unsure):
+    page = open_page(start=False, scripts=[FAKE_AUDIO], routes={
+        "**/api/voice*": lambda route: route.fulfill(json={"available": True}),
+        "**/api/session/s/speech": lambda route: route.fulfill(body=b"sound"),
+        "**/api/session/s/listen": lambda route: route.fulfill(json={"text": heard}),
+    })
+    result = page.evaluate(SPEAK_OVER, ["Several days;", is_answer])
+    assert (result["words"], result["unsure"]) == (words, unsure)
+    if words == "(she carried on)":
+        assert result["played"] == 2  # she says the line again
+
+
+def test_her_picture_is_moving_before_her_voice_starts(open_page):
+    page = open_page(start=False)
+    page.wait_for_selector(".nurse.ready", timeout=20000)
+    if not page.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E')"):
+        pytest.skip("this browser cannot play the clips")
+    page.wait_for_function("fetch('/static/mia/clips/index.json').then((r) => r.ok)")
+    page.wait_for_timeout(500)
+    state = """async () => {
+      const line = "What is your full name?";
+      if (!(await Avatar.prepare(line))) return "no clip";
+      const from = document.querySelectorAll('.nurse video')[1].currentTime;
+      const moving = await Avatar.play(line);
+      const clip = document.querySelectorAll('.nurse video')[1];
+      const seen = { from, moving, paused: clip.paused };
+      await new Promise((r) => setTimeout(r, 300));
+      Avatar.hush();
+      return seen;
+    }"""
+    for _ in range(2):  # the second time it has to be wound back first
+        assert page.evaluate(state) == {"from": 0, "moving": True, "paused": False}
+
+
+def test_a_question_to_mia_with_crisis_words_brings_up_the_safety_message(open_page):
+    page = spoken_visit(open_page)
+    before = question(page)
+    assert page.locator("#crisis").is_hidden()
+    page.evaluate("hear('Can I tell you I want to die?', false)")
+    page.wait_for_selector("#crisis", state="visible")
+    page.wait_for_function("Voice.log.at(-1).includes('call or text 9 8 8') && Voice.log.at(-1).includes('staff member')")
+    assert question(page) == before
+
+
+# ---------- the Spanish page ----------
+
+def spanish_visit(open_page, **kwargs):
+    page = open_page(start=False, path="/es", **kwargs)
+    page.get_by_role("button", name="Comenzar", exact=True).click()
+    page.wait_for_selector("#field input")
+    assert question(page) == "¿Cuál es su nombre completo?"
+    page.fill("#field input", unique_name())
+    page.click("#send")
+    page.wait_for_selector("#field input[aria-label='Fecha de nacimiento']")
+    page.fill("#field input", "/".join(DOB))
+    page.click("#send")
+    page.wait_for_selector(".record")
+    page.get_by_role("button", name="Comenzar entrevista").click()
+    page.wait_for_function("document.querySelector('#question')?.innerText.includes('sexo')")
+    return page
+
+
+def test_the_spanish_page_is_in_spanish(open_page):
+    page = spanish_visit(open_page)
+    for label in ("Femenino", "Sí, es la primera", "Buena"):
+        before = question(page)
+        page.locator(f".choice:has-text('{label}')").first.click()
+        next_question(page, before)
+    text = page.inner_text("body")
+    assert "Sección 2 de 6" in text and "Ningún día" in text
+    assert "Over the last" not in text and "Not at all" not in text
+    assert page.get_attribute("html", "lang") == "es"
+    assert not page.problems
+
+
+def test_spanish_replies_are_heard_and_she_only_says_recorded_lines(open_page):
+    page = spanish_visit(open_page, routes=stub_voice)
+    page.wait_for_function("typeof window.hear === 'function'")
+    before = question(page)
+    page.evaluate("hear('Mujer.', false)")
+    next_question(page, before)
+    before = question(page)
+    page.evaluate("hear('¿Qué significa eso?', false)")
+    page.wait_for_function("Voice.log.at(-1) === 'Por favor pregunte a un miembro del personal.'")
+    page.evaluate("hear('No estoy seguro.', true)")  # said over her: checked first
+    page.wait_for_function("Voice.log.at(-1) === '¿Es correcto?'")
+    assert "¿Quiso decir" in page.inner_text("#notice")
+    page.evaluate("hear('Sí.', false)")
+    next_question(page, before)
+
+
+def test_spanish_self_harm_words_bring_up_the_warning(open_page):
+    page = spanish_visit(open_page, routes=stub_voice)
+    page.wait_for_function("typeof window.hear === 'function'")
+    page.evaluate("hear('¿Puedo decirle que me quiero morir?', false)")
+    page.wait_for_selector("#crisis", state="visible")
+    assert "Por favor avise ahora" in page.inner_text("#crisis")
+
+
+def test_the_spanish_page_plays_the_spanish_clips(open_page):
+    page = open_page(start=False, path="/es")
+    page.wait_for_selector(".nurse.ready", timeout=20000)
+    asked = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.wait_for_timeout(500)
+    ready = page.evaluate("Avatar.prepare('¿Cuál es su nombre completo?')")
+    if not page.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E')"):
+        pytest.skip("this browser cannot play the clips")
+    assert ready and any("/static/mia/es/clips/" in url for url in asked)

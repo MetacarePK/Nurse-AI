@@ -3,13 +3,17 @@
    A line without a clip is heard over the quiet video. */
 const box = document.getElementById("avatar");
 const FADE = 180;   // ms from one picture to the next, so a change of video is not a jump
+const FADE_IN = 60; // shorter as she starts to speak: a long one blurs the first movements of her mouth
 const KEEP = 60;    // clips held in memory
 
+// Spanish has its own clips, beside the English ones.
+const CLIPS = `/static/mia/${LANG === "es" ? "es/" : ""}clips`;
 let clips = {};           // line -> file
 const fetched = new Map();  // file -> its bytes, as a URL
 let idle, speaker, canvas, pen, held, heldPen;
 let talking = false;
 let fade = 1;             // 1: the picture before has gone
+let fadeFor = FADE;
 let before = 0;
 
 /** Split the same way as voice.js and the server, which is how the clips are named. */
@@ -27,7 +31,7 @@ function video(src) {
 /** The bytes of a clip, fetched once. */
 function clip(file) {
   if (!fetched.has(file)) {
-    const request = fetch(`/static/mia/clips/${file}`).then(async (response) => {
+    const request = fetch(`${CLIPS}/${file}`).then(async (response) => {
       if (!response.ok) throw new Error(`no clip ${file}`);
       return URL.createObjectURL(await response.blob());
     });
@@ -43,9 +47,10 @@ function clip(file) {
 }
 
 /** Keeps the picture on screen, to fade from it into what comes next. */
-function hold() {
+function hold(length = FADE) {
   heldPen.drawImage(canvas, 0, 0);
   fade = 0;
+  fadeFor = length;
 }
 
 function draw(now) {
@@ -56,7 +61,7 @@ function draw(now) {
   pen.globalAlpha = 1;
   pen.drawImage(source, 0, 0, canvas.width, canvas.height);
   if (fade < 1) {
-    fade = Math.min(1, fade + passed / FADE);
+    fade = Math.min(1, fade + passed / fadeFor);
     pen.globalAlpha = 1 - fade;
     pen.drawImage(held, 0, 0);
   }
@@ -97,7 +102,7 @@ async function load() {
   box.classList.add("ready");
   watch();
 
-  const index = await fetch("/static/mia/clips/index.json");
+  const index = await fetch(`${CLIPS}/index.json`);
   if (index.ok) clips = await index.json();
   else console.warn("Mia's clips are not installed: her lips will not move. See the README.");
 }
@@ -127,6 +132,12 @@ window.Avatar = {
           speaker.addEventListener("error", reject, { once: true });
         });
       }
+      if (speaker.currentTime) {  // said before: wind it back now, not as she starts
+        await new Promise((resolve) => {
+          speaker.addEventListener("seeked", resolve, { once: true });
+          speaker.currentTime = 0;
+        });
+      }
       speaker.dataset.line = line;
       return true;
     } catch {
@@ -134,13 +145,18 @@ window.Avatar = {
     }
   },
 
-  /** Starts the clip for `line`. True if her lips will move. */
-  play(line) {
+  /** Starts the clip for `line`. Resolves once her picture is moving: to false if there is no clip. */
+  async play(line) {
     if (!box.clientHeight || speaker?.dataset.line !== line || speaker.readyState < 1) return false;
-    hold();
-    speaker.currentTime = 0;
-    speaker.play().catch(() => {});
+    hold(FADE_IN);
+    if (speaker.currentTime) speaker.currentTime = 0;
+    const moving = new Promise((resolve) => {
+      speaker.addEventListener("playing", resolve, { once: true });
+      setTimeout(resolve, 300);  // never hold her voice back for long
+    });
     talking = true;
+    speaker.play().catch(() => {});
+    await moving;
     return true;
   },
 

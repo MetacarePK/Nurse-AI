@@ -432,3 +432,97 @@ def test_the_self_harm_question_always_waits_for_yes(monkeypatch):
     reply = client.post(url, json={"question_id": "q2_2_9", "text": "that hasn't been on my mind", "spoken": True}).json()
     assert reply["guess"] == 0 and len(reply["history"]) == answered
     client.delete(f"/api/session/{visit['session_id']}")
+
+
+PRACTICES = {"sunrise": "sunrise-password", "oak": "oak-password"}
+SUNRISE, OAK = ("sunrise", "sunrise-password"), ("oak", "oak-password")
+
+
+def visit_at(practice, name):
+    response = client.post("/api/session", json={"name": name, "dob": "1950-03-05", "practice": practice})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_each_practice_sees_only_its_own_reports(monkeypatch):
+    monkeypatch.setattr(main, "PRACTICES", PRACTICES)
+    counted = client.get("/api/admin/stats", auth=SUNRISE).json()["pdfs"]
+    state, seen = finish(visit_at("sunrise", "Sun Patient"), lowest)
+    name = saved(state).name
+    assert saved(state).parent.name == "sunrise"
+
+    listed = lambda who: [r["file"] for r in client.get("/api/admin/reports", auth=who).json()]
+    assert name in listed(SUNRISE) and name in listed(ADMIN) and listed(OAK) == []
+    for url in (f"/api/admin/reports/{name}", f"/api/admin/reports/{name}/text"):
+        assert client.get(url, auth=OAK).status_code == 404
+        assert client.get(url, auth=SUNRISE).status_code == 200
+        assert client.get(url, auth=ADMIN).status_code == 200
+    assert client.delete(f"/api/admin/reports/{name}", auth=OAK).status_code == 404
+    assert client.get("/api/admin/reports.zip", auth=OAK).status_code == 404  # nothing of theirs
+    everything = client.get("/api/admin/reports.zip", auth=ADMIN)
+    assert f"sunrise/{name}" in zipfile.ZipFile(io.BytesIO(everything.content)).namelist()
+
+    after = client.get("/api/admin/stats", auth=SUNRISE).json()
+    assert after["pdfs"] == counted + 1
+    assert client.get("/api/admin/stats", auth=OAK).json() == {"pdfs": 0, "answers": 0, "pdfs_today": 0, "answers_today": 0}
+    assert client.get("/api/admin/me", auth=OAK).json() == {"practice": "oak", "links": ["oak"]}
+    assert client.get("/api/admin/me", auth=ADMIN).json() == {"practice": "", "links": ["oak", "sunrise"]}
+    assert client.get("/api/admin/reports", auth=("sunrise", "oak-password")).status_code == 401
+    assert client.delete(f"/api/admin/reports/{name}", auth=SUNRISE).status_code == 204
+
+
+def test_the_same_patient_at_two_practices_is_two_visits(monkeypatch):
+    monkeypatch.setattr(main, "PRACTICES", PRACTICES)
+    here = visit_at("sunrise", "Twice Seen")
+    assert visit_at("oak", "Twice Seen")["session_id"] != here["session_id"]
+    assert visit_at("sunrise", "Twice Seen")["session_id"] == here["session_id"]
+    first, _ = finish(here, lowest)
+    second, _ = finish(visit_at("oak", "Twice Seen"), lowest)
+    assert saved(first).name != saved(second).name  # the admin can tell them apart
+
+
+def test_a_link_for_an_unknown_practice_is_refused():
+    response = client.post("/api/session", json={"name": "Lost Link", "dob": "1950-03-05", "practice": "nowhere"})
+    assert response.status_code == 422
+
+
+def test_practice_logins_need_a_safe_name_and_a_long_password():
+    read = main.practice_logins("Sunrise:long-password, oak:short, admin:long-password, ../x:long-password,")
+    assert read == {"sunrise": "long-password"}
+
+
+def test_an_unsure_reading_of_several_choices_is_asked_about(monkeypatch):
+    monkeypatch.setenv("AI_CHECKS", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    state = start("Several Things", "1950-03-05")
+    while state["question"]["type"] != "multi":
+        state = reply(state, lowest)
+    question = state["question"]
+    meant = [i for i in range(len(question["options"])) if i != question["exclusive"]][:2]
+    monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args: {"choices": meant, "sure": False})
+    body = {"question_id": state["question"]["id"], "text": "the carpet thing and the alarm", "spoken": True}
+    response = client.post(f"/api/session/{state['session_id']}/answer", json=body).json()
+    assert response["guess"] == meant and len(response["history"]) == len(state["history"])
+
+
+def test_the_ai_is_not_asked_what_a_bare_no_means_where_two_things_are_asked(monkeypatch):
+    monkeypatch.setenv("AI_CHECKS", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    monkeypatch.setattr(main.ai_check, "_ask_meaning", lambda *args: {"choices": [0], "sure": True})
+    monkeypatch.setattr(main.ai_check, "_ask_model", lambda *args: [])
+    state = start("Two Things", "1950-03-05")
+    while state["question"]["id"] != "q2_5":
+        state = reply(state, lowest)
+    body = {"question_id": "q2_5", "text": "no", "spoken": True}
+    response = client.post(f"/api/session/{state['session_id']}/answer", json=body)
+    assert response.status_code == 422
+    assert "q2_5" not in main.sessions[state["session_id"]]["answers"]
+
+
+def test_words_that_are_not_an_answer_still_raise_the_safety_message():
+    state = start("Only Said", "1950-03-05")
+    url = f"/api/session/{state['session_id']}"
+    assert client.post(f"{url}/said", json={"text": "Can you say that again?"}).json() == {"crisis": False}
+    assert client.post(f"{url}/said", json={"text": "Can I tell you I want to die?"}).json() == {"crisis": True}
+    now = client.get(url).json()
+    assert now["crisis"] is True and now["history"] == []  # nothing was recorded as an answer

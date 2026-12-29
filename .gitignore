@@ -8,3 +8,5 @@ __pycache__/
 models/
 backup/
 .DS_Store
+mia-studio
+mia-output-es

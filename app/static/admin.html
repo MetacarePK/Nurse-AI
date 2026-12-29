@@ -18,6 +18,7 @@
     .title { flex: 1; }
     h1 { font: 600 18px/1.3 var(--font); }
     header p { font-size: 13px; color: var(--muted); }
+    #links a { display: inline-block; margin-right: 16px; color: var(--teal); overflow-wrap: anywhere; }
     #status { font-size: 13px; color: var(--muted); }
     .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 24px; }
     article { padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
@@ -69,7 +70,8 @@
     <div class="wrap">
       <div class="title">
         <h1>Annual Wellness Visit reports</h1>
-        <p>Staff only</p>
+        <p id="who">Staff only</p>
+        <p id="links"></p>
       </div>
       <span id="status">Loading…</span>
     </div>
@@ -96,6 +98,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     let reports = [];
+    let everyone = false;  // signed in as admin, so reports of all practices are listed
     let copied = "";  // the report just copied; kept here so the 10-second refresh doesn't undo the tick
 
     async function get(path) {
@@ -106,11 +109,12 @@
 
     function showReports() {
       const query = $("search").value.trim().toLowerCase();
-      const found = reports.filter((r) => `${r.name} ${r.dob}`.toLowerCase().includes(query));
+      const found = reports.filter((r) => `${r.name} ${r.dob} ${r.practice}`.toLowerCase().includes(query));
       $("rows").replaceChildren(...found.map((r) => {
         const row = document.createElement("tr");
-        for (const value of [r.name, r.dob, new Date(r.completed).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })])
-          row.insertCell().textContent = value;
+        let completed = new Date(r.completed).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+        if (everyone && r.practice) completed += ` · ${r.practice}`;
+        for (const value of [r.name, r.dob, completed]) row.insertCell().textContent = value;
         row.cells[0].dataset.initials = r.name.split(" ").map((word) => word[0]).slice(0, 2).join("").toUpperCase();
         const link = document.createElement("a");
         link.className = "button light";
@@ -187,6 +191,17 @@
       }
     }
     $("search").oninput = showReports;
+    get("/api/admin/me").then(({ practice, links }) => {
+      everyone = !practice;
+      $("who").textContent = practice ? `Signed in as ${practice}. Your patients start at:`
+        : links.length ? "Staff only · all practices. Patient links:" : "Staff only";
+      $("links").replaceChildren(...links.flatMap((code) => ["/", "/es"].map((page) => {  // English, Spanish
+        const link = document.createElement("a");
+        link.href = link.textContent = `${location.origin}${page}?practice=${code}`;
+        return link;
+      })));
+      showReports();
+    }).catch(() => {});
     load();
     setInterval(load, 10000);
   </script>
