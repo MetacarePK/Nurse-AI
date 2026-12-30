@@ -76,6 +76,8 @@ const SPANISH = {
   "Saving…": "Guardando…",
   "Send answer": "Enviar respuesta",
   "Choose at least one answer to continue.": "Elija al menos una respuesta para continuar.",
+  "Choose an answer to continue.": "Elija una respuesta para continuar.",
+  "Next question": "Siguiente pregunta",
   "Enter a number to continue.": "Escriba un número para continuar.",
   "Type an answer, or choose one of the suggestions.": "Escriba una respuesta, o elija una de las sugerencias.",
   "Enter just a number, for example 2.": "Escriba solo un número, por ejemplo 2.",

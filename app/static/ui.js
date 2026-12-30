@@ -7,6 +7,7 @@ const UI = (() => {
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5"/><path d="M12 16.2h.01"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     checkCircle: '<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/>',
+    next: '<path d="m9 18 6-6-6-6"/>',
     send: '<path d="M12 19V5"/><path d="m5.5 11.5 6.5-6.5 6.5 6.5"/>',
     chat: '<path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
     video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="m15.5 11 5.5-3v8l-5.5-3"/>',
@@ -134,7 +135,7 @@ const UI = (() => {
   /**
    * Choices for one question, offered as quick replies.
    * single: tapping one answers at once (onSingle). multi: toggles, answered by Continue.
-   * previous: indices the patient chose before pressing Back, offered again, never auto-sent.
+   * previous: indices the patient chose before pressing Back, shown as chosen, never auto-sent.
    */
   function choices({ options, multi, exclusive, previous = [], onSingle, onChange }) {
     const root = el("div", "choices");
@@ -142,7 +143,7 @@ const UI = (() => {
     root.setAttribute("aria-labelledby", "question");
     const short = options.length === 2 && options.every((label) => label.length <= 14);
     if (short) root.classList.add("pair");
-    const selected = new Set(multi ? previous : []);
+    const selected = new Set(previous);
     const rows = [];
 
     const paint = () => rows.forEach((row, i) => {
@@ -172,13 +173,16 @@ const UI = (() => {
       } else {
         row = el("button", "choice");
         row.type = "button";
-        row.setAttribute("aria-pressed", "false");
+        row.setAttribute("aria-pressed", String(previous.includes(i)));
         row.appendChild(el("span", "label", label));
         if (previous.includes(i)) {
-          row.classList.add("was");  // a dashed outline: offered again, not chosen
+          row.classList.add("was");  // chosen before Back: still shown as chosen
           row.appendChild(el("span", "sr", t(", your earlier answer")));
         }
-        row.onclick = () => onSingle(i, row);
+        row.onclick = () => {
+          rows.forEach((other) => other.setAttribute("aria-pressed", "false"));
+          onSingle(i, row);
+        };
       }
       rows.push(row);
       root.appendChild(row);

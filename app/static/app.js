@@ -17,7 +17,7 @@ let intake = { step: "name", name: "", dob: "" };
 let busy = false;
 let submit = () => {};     // what Continue does for the current step
 let finishTimer;           // clears the finished screen if nobody presses Finish
-let restore = null;        // the answer removed by Back, offered again on the question
+const removed = new Map(); // answers taken back with Back, by question: still chosen when it comes round again
 let intakeShown = false;   // the thread still shows the name and birth date conversation
 let renderSeq = 0;         // a newer screen replaces one still waiting for Mia's "typing" pause
 
@@ -477,6 +477,24 @@ function buildStage() {
   $("voice").replaceChildren(stage.root);
 }
 
+/** Previous and next question, at the two ends of the listening line. Next does not skip: it saves the
+    answer that is chosen or typed, or asks for one. */
+function addSteps() {
+  const step = (name, label, onClick) => {
+    const button = el("button", `step ${name}`);
+    button.type = "button";
+    button.title = t(label);
+    button.setAttribute("aria-label", t(label));
+    button.appendChild(UI.icon(name));
+    button.onclick = onClick;
+    return button;
+  };
+  const back = step("back", "Go back one question", () => $("back").click());
+  back.disabled = $("back").hidden;  // the first question
+  stage.root.prepend(back);
+  stage.root.append(step("next", "Next question", () => { if (!busy) submit(); }));
+}
+
 /** What Mia says for a question. Choices are read when they change, or on request. */
 function questionSpeech(q, again) {
   const choices = again || q.say_choices !== lastChoices ? q.say_choices : "";
@@ -664,8 +682,7 @@ async function render(next) {
   const followUp = Boolean(before?.question) && !moved && q?.follow_up && !before.question.follow_up && q.id === before.question.id;
   const fromIntake = !before && intakeShown && next.history.length === 0;
   const advance = Boolean(q) && ((moved && next.history.length === before.history.length + 1) || followUp || fromIntake);
-  const earlier = restore && next.history.length < restore.count ? restore.answer : null;
-  restore = null;
+  const earlier = q ? removed.get(q.text) : null;
   state = next;
   sessionStorage.setItem(VISIT, state.session_id);
   if (interview) Voice.stop();
@@ -763,6 +780,7 @@ function matchPrevious(q, answer) {
 function renderQuestion(q, spoken, recorded, earlier) {
   if (interview) {
     buildStage();
+    addSteps();
     if (recorded) stage.heard.textContent = t("You said: {words}", { words: recorded });
   }
   const { root } = UI.ask(q.text, {
@@ -772,12 +790,14 @@ function renderQuestion(q, spoken, recorded, earlier) {
 
   if (q.type === "single" || q.type === "multi") {
     setSend("label");
-    $("send").hidden = q.type === "single";  // a tap answers a single choice
+    const previous = earlier ? matchPrevious(q, earlier) : [];
+    // A tap answers a single choice. One already answered is kept with Next, or with Continue in the chat.
+    $("send").hidden = q.type === "single" && (!previous.length || interview);
     const list = UI.choices({
       options: q.options,
       multi: q.type === "multi",
       exclusive: q.exclusive,
-      previous: earlier ? matchPrevious(q, earlier) : [],
+      previous,
       onSingle: (i, row) => send({ choices: [i] }, row),
       onChange: () => { if (lastNotice.kind === "error") notify(""); },
     });
@@ -785,7 +805,7 @@ function renderQuestion(q, spoken, recorded, earlier) {
     submit = () => {
       const chosen = list.values();
       if (chosen.length) send({ choices: chosen });
-      else notify(t("Choose at least one answer to continue."));
+      else notify(t(q.type === "multi" ? "Choose at least one answer to continue." : "Choose an answer to continue."));
     };
   } else {
     const number = q.type === "number";
@@ -866,7 +886,7 @@ function endLocalVisit() {
   sessionStorage.removeItem(VISIT);
   setView("video");
   interview = false;
-  restore = null;
+  removed.clear();  // never shown to the next patient
   state = null;
   waiting = null;
   intake = { step: "name", name: "", dob: "" };
@@ -883,9 +903,9 @@ composer.onsubmit = (event) => { event.preventDefault(); if (!busy) submit(); };
 $("back").onclick = () => {
   if (busy) return;
   Voice.stop();
-  // Back removes the last answer; keep it so it can be offered again. A pending follow-up changes nothing stored.
+  // Back removes the last answer; keep it to show as chosen. A pending follow-up changes nothing stored.
   const last = state.history[state.history.length - 1];
-  restore = state.question?.follow_up || !last ? null : { answer: last.answer, count: state.history.length };
+  if (!state.question?.follow_up && last) removed.set(last.question, last.answer);
   run(() => api(`/api/session/${state.session_id}/back`, { method: "POST" }));
 };
 $("viewToggle").onclick = async () => {

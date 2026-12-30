@@ -251,7 +251,29 @@ def test_back_offers_the_earlier_answer_again(open_page):
     assert "safety gaps" in question(page)
     page.click("#back")
     page.wait_for_selector(".choice.was")
-    assert page.locator(".choice[aria-pressed=true]").count() == 0  # offered, never auto-sent
+    assert page.locator(".choice[aria-pressed=true]").count() == 1  # still chosen
+    assert page.is_visible("#send")  # and nothing is sent until the patient says so
+
+
+def test_answers_stay_chosen_when_going_back_and_forward_again(open_page):
+    page = open_page()
+    sign_in(page)
+    asked = []
+    for label in ("Female", "Yes, this is my first", "Good"):
+        asked.append(question(page))
+        page.get_by_role("button", name=label, exact=True).click()
+        next_question(page, asked[-1])
+    for _ in range(3):
+        before = question(page)
+        page.click("#back")
+        next_question(page, before)
+    for label in ("Female", "Yes, this is my first", "Good"):  # Continue keeps each one
+        before = question(page)
+        assert page.inner_text(".choice[aria-pressed=true] .label") == label
+        page.click("#send")
+        next_question(page, before)
+    assert page.locator(".choice[aria-pressed=true]").count() == 0  # a new question has nothing chosen
+    assert not page.is_visible("#send")
 
 
 def test_empty_answer_shows_a_message_without_moving_anything(open_page):
@@ -706,3 +728,23 @@ def test_the_spanish_page_plays_the_spanish_clips(open_page):
     if not page.evaluate("document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E')"):
         pytest.skip("this browser cannot play the clips")
     assert ready and any("/static/mia/es/clips/" in url for url in asked)
+
+
+def test_previous_and_next_sit_on_the_listening_line(open_page):
+    page = spoken_visit(open_page)
+    page.wait_for_selector(".voice .step.next")
+    assert page.locator(".voice .step.back").is_hidden()  # nothing before the first question
+    first = question(page)
+    page.click(".step.next")  # not a way to skip
+    page.wait_for_function("document.querySelector('#notice').innerText.includes('Choose an answer')")
+    assert question(page) == first
+    page.locator(".choice", has_text="Female").click()
+    next_question(page, first)
+    second = question(page)
+    assert page.locator("#back").is_hidden()  # one Back button, not two
+    page.click(".step.back")
+    next_question(page, second)
+    assert page.inner_text(".choice[aria-pressed=true] .label") == "Female"
+    page.click(".step.next")
+    next_question(page, first)
+    assert question(page) == second

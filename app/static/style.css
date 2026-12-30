@@ -181,6 +181,7 @@ button:disabled { cursor: default; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(2), html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(4) { --k: .7; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-face > i:nth-of-type(3) { --k: 1; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice.thinking .voice-face > i { animation: wave .6s ease-in-out infinite alternate; }
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .voice-words { text-align: center; }
 }
 @media (min-width: 700px) and (min-height: 621px) {
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { left: 24px; right: 24px; }
@@ -274,7 +275,6 @@ button:disabled { cursor: default; }
 .choice .label { min-width: 0; overflow-wrap: anywhere; }
 .choice input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .choice:active:not(:disabled) { transform: scale(.98); }
-.choice.was { border-style: dashed; }
 .choice[aria-pressed="true"], .choice:has(input:checked) { background: var(--teal); border-color: var(--teal); color: #fff; }
 .choice.multi { padding-left: 14px; }
 .choice .mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid currentColor; border-radius: 7px; opacity: .75; transition: background-color .15s; }
@@ -363,6 +363,14 @@ textarea.input { display: block; resize: none; overflow-y: auto; }
 .voice-heard { font-size: var(--fs-support); color: var(--muted); overflow-wrap: anywhere; }
 .voice-heard:empty { display: none; }
 .voice-face > i { display: none; }
+/* previous and next question, at the two ends of the listening line */
+.step { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; }
+.step::after { content: ""; position: absolute; inset: -6px; }  /* small to look at, still easy to tap */
+.step .icon { width: 18px; height: 18px; }
+.step.back { margin-right: auto; }
+.step.next { margin-left: auto; }
+.step:disabled { visibility: hidden; }
+.app[data-view="video"]:has(.voice .step) #back { display: none; }  /* not two Back buttons */
 
 /* ---------- small screens ---------- */
 @media (max-width: 699px) {
