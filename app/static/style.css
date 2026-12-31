@@ -187,8 +187,8 @@ button:disabled { cursor: default; }
   html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .meter { left: 24px; right: 24px; }
 }
 @media (min-height: 621px) {
-  /* she fills the width of the phone shape */
-  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; -webkit-mask-image: none; mask-image: none; }
+  /* she fills the width of the phone shape, held by the top: a taller question covers her shoulders, never her head */
+  html:not(.keyboard-open) .app[data-view="video"]:has(> .nurse:not([hidden])) .nurse canvas { width: 100%; object-position: 50% 0; -webkit-mask-image: none; mask-image: none; }
 }
 @keyframes wave { to { transform: scaleY(.7); opacity: .5; } }
 
